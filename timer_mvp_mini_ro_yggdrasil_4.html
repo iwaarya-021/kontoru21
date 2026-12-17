@@ -290,11 +290,11 @@
     let pendingSync = false;
 
     // ========== KONFIGURASI PUSH NOTIFIKASI (Railway) ==========
-    // ⚠️ GANTI DUA NILAI INI SETELAH DEPLOY KE RAILWAY:
-    // 1. PUSH_VAPID_PUBLIC_KEY  →  Public Key dari `npx web-push generate-vapid-keys`
-    // 2. PUSH_SERVER_URL         →  URL HTTPS Railway (contoh: https://roy-timer-push.up.railway.app)
-    const PUSH_VAPID_PUBLIC_KEY = "YOUR_VAPID_PUBLIC_KEY_HERE"; // ← ISI DI SINI
-    const PUSH_SERVER_URL = "http://localhost:3000";            // ← GANTI KE URL RAILWAY HTTPS
+    // ⚠️ GANTI NILAI INI SETELAH DEPLOY KE RAILWAY:
+    // 1. PUSH_VAPID_PUBLIC_KEY  →  Public Key dari `npx web-push generate-vapid-keys` (harus sama dengan Railway env)
+    // 2. PUSH_SERVER_URL         →  URL HTTPS Railway (sudah di-set di bawah)
+    const PUSH_VAPID_PUBLIC_KEY = "YOUR_VAPID_PUBLIC_KEY_HERE"; // ← ISI DENGAN PUBLIC KEY DARI RAILWAY
+    const PUSH_SERVER_URL = "https://kontoru21-production.up.railway.app"; // ← RAILWAY PRODUCTION URL
     let pushEnabled = false;
     let pushSubscription = null;
     let swRegistration = null;
@@ -594,29 +594,20 @@
       }
     }
 
-    async function sendScheduleToPushServer() {
+    // Non-blocking push server schedule update - completely isolated from cloud sync
+    function notifyPushServerSchedule() {
       if (!pushEnabled) return;
-      try {
-        const schedule = bosses
-          .filter(b => b.targetTimestamp > Date.now())
-          .map(b => ({
-            id: b.id,
-            name: b.name,
-            type: b.type,
-            element: b.element,
-            map: b.map,
-            targetTimestamp: b.targetTimestamp
-          }));
-        const res = await fetch(`${PUSH_SERVER_URL}/api/schedule`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cloudKey: CLOUD_KEY, schedule })
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        console.log('[Push] Schedule sent to server');
-      } catch (e) {
-        console.error('[Push] Failed to send schedule:', e);
-      }
+      // Fire-and-forget: never await, never block cloud sync
+      fetch(`${PUSH_SERVER_URL}/api/schedule`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cloudKey: CLOUD_KEY,
+          schedule: bosses
+            .filter(b => b.targetTimestamp > Date.now())
+            .map(b => ({ id: b.id, name: b.name, type: b.type, element: b.element, map: b.map, targetTimestamp: b.targetTimestamp }))
+        })
+      }).catch(err => console.warn('[Push] Schedule notify failed (non-blocking):', err.message));
     }
 
     function updatePushBadge(status) {
@@ -659,8 +650,8 @@
       }
       pushEnabled = true;
       updatePushBadge('enabled');
-      // Send current schedule to push server
-      await sendScheduleToPushServer();
+      // Send current schedule to push server (non-blocking)
+      notifyPushServerSchedule();
       alert('✅ Push Notifikasi aktif! Notifikasi spawn akan tampil di HP (meski tab tertutup).');
     }
 
@@ -821,8 +812,8 @@
         console.log("[Cloud] Push OK:", result);
         lastSyncTime = Date.now();
         updateSyncBadge("connected", `Cloud: Tersinkron ${new Date().toLocaleTimeString()}`);
-        // After successful push, also send schedule to push server
-        if (pushEnabled) await sendScheduleToPushServer();
+        // Notify push server (non-blocking, fire-and-forget)
+        notifyPushServerSchedule();
         return true;
       } catch (e) {
         console.error("[Cloud] Push failed:", e.name, e.message, e.stack);
@@ -868,8 +859,8 @@
       });
 
       if (cloudData.soundEnabled !== undefined) soundEnabled = cloudData.soundEnabled;
-      // After applying cloud data, send schedule to push server
-      if (pushEnabled) sendScheduleToPushServer();
+      // Notify push server (non-blocking, fire-and-forget)
+      notifyPushServerSchedule();
       return true;
     }
 
@@ -1013,7 +1004,7 @@
           updateSoundButtonUI();
           renderList();
           triggerCloudSync();
-          if (pushEnabled) sendScheduleToPushServer();
+          notifyPushServerSchedule();
           alert("✅ Backup berhasil di-import!");
         } catch (err) {
           alert("❌ Import gagal: " + err.message);
