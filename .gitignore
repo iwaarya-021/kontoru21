@@ -1,0 +1,25 @@
+# Root .gitignore for RO Yggdrasil Timer
+
+# Push server dependencies & env
+push-server/node_modules/
+push-server/.env
+push-server/.env.local
+push-server/data.json
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Build artifacts (if any)
+dist/
+build/

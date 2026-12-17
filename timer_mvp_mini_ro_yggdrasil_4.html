@@ -1,0 +1,1430 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Timer MVP & Mini — RO Yggdrasil</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #0b1120;
+      color: #f1f5f9;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    @keyframes pulse-border {
+      0%, 100% { border-color: #10b981; box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.25); }
+      50% { border-color: #34d399; box-shadow: 0 0 18px 2px rgba(16, 185, 129, 0.35); }
+    }
+    @keyframes countdown-alert {
+      0%, 100% { border-color: #f43f5e; box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.3); }
+      50% { border-color: #fb7185; box-shadow: 0 0 20px 3px rgba(244, 63, 94, 0.48); }
+    }
+    @keyframes sync-pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .spawn-active {
+      animation: pulse-border 2s infinite;
+    }
+    .countdown-critical {
+      animation: countdown-alert 0.85s infinite;
+    }
+    .sync-syncing { animation: sync-pulse 1s infinite; }
+    .storage-badge, .sync-badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+    .storage-local { background: #065f46; color: #a7f3d0; border: 1px solid #10b981; }
+    .storage-session { background: #7c2d12; color: #fed7aa; border: 1px solid #f97316; }
+    .storage-indexeddb { background: #1e3a8a; color: #bfdbfe; border: 1px solid #3b82f6; }
+    .storage-memory { background: #451a03; color: #fde68a; border: 1px solid #d97706; }
+    .sync-connected { background: #065f46; color: #a7f3d0; border: 1px solid #10b981; }
+    .sync-offline { background: #7c2d12; color: #fed7aa; border: 1px solid #f97316; }
+    .sync-error { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; }
+    .sync-pending { background: #1e3a8a; color: #bfdbfe; border: 1px solid #3b82f6; }
+    .push-enabled { background: #065f46; color: #a7f3d0; border: 1px solid #10b981; }
+    .push-disabled { background: #7c2d12; color: #fed7aa; border: 1px solid #f97316; }
+    .push-pending { background: #1e3a8a; color: #bfdbfe; border: 1px solid #3b82f6; }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-amber-500/30 selection:text-amber-200">
+  <!-- Kontainer Utama -->
+  <div class="max-w-3xl mx-auto px-3.5 sm:px-6 py-5 sm:py-8">
+
+    <!-- Header Sederhana -->
+    <header class="flex items-center justify-between gap-3 mb-5 flex-wrap">
+      <div>
+        <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white">
+          RO Yggdrasil — MVP & Mini Timer
+        </h1>
+        <p class="text-xs text-slate-400 mt-0.5">
+          Respawn: <span class="text-amber-400 font-semibold">MVP 4 Jam</span> • <span class="text-sky-400 font-semibold">Mini 3 Jam</span>
+        </p>
+        <div class="flex items-center gap-2 mt-1.5 flex-wrap">
+          <span id="storageBadge" class="storage-badge storage-memory">Memory</span>
+          <span id="syncBadge" class="sync-badge sync-pending">Cloud: Menunggu</span>
+          <span id="pushBadge" class="storage-badge push-disabled">Push: Off</span>
+        </div>
+      </div>
+
+      <!-- Tombol Export/Import, Sync Cloud, Push Notif & Sound Toggle -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <button
+          type="button"
+          onclick="exportBackup()"
+          class="px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-sky-500/15 text-sky-300 border-sky-500/30 hover:bg-sky-500/25"
+          title="Export backup JSON (timer + avatar)"
+        >
+          📤 Export
+        </button>
+        <label class="px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25 cursor-pointer"
+          title="Import backup JSON (timer + avatar)"
+        >
+          📥 Import
+          <input type="file" accept=".json" class="hidden" onchange="importBackup(event)" />
+        </label>
+
+        <button
+          id="syncCloudBtn"
+          type="button"
+          onclick="syncToCloud()"
+          class="px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25"
+          title="Sinkronisasi manual ke Google Sheets"
+        >
+          ☁️ Sync Cloud
+        </button>
+
+        <!-- Tombol Push Notifikasi -->
+        <button
+          id="pushNotifBtn"
+          type="button"
+          onclick="togglePushNotifications()"
+          class="px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-violet-500/15 text-violet-300 border-violet-500/30 hover:bg-violet-500/25"
+          title="Aktifkan/Matikan Push Notifikasi (HP & Desktop)"
+        >
+          📲 Push Notif
+        </button>
+
+        <!-- Tombol Toggle Suara Alarm -->
+        <button
+          id="soundToggleBtn"
+          type="button"
+          onclick="toggleSound()"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-slate-800/90 border-slate-700 text-emerald-400 hover:bg-slate-800"
+          title="Aktifkan/Matikan Suara Notifikasi"
+        >
+          <span id="soundIcon">🔔</span>
+          <span id="soundLabel">Suara ON</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Tab Filter Kategori -->
+    <nav class="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-slate-900/90 border border-slate-800 mb-3">
+      <button
+        type="button"
+        data-filter="ALL"
+        onclick="setFilter('ALL')"
+        class="filter-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition bg-slate-700 text-white shadow-sm"
+      >
+        Semua (12)
+      </button>
+      <button
+        type="button"
+        data-filter="MVP"
+        onclick="setFilter('MVP')"
+        class="filter-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition text-slate-400 hover:text-white"
+      >
+        MVP (6)
+      </button>
+      <button
+        type="button"
+        data-filter="MINI"
+        onclick="setFilter('MINI')"
+        class="filter-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition text-slate-400 hover:text-white"
+      >
+        Mini (6)
+      </button>
+    </nav>
+
+    <!-- Bar Penyesuaian Waktu Massal (Semua Timer Aktif) -->
+    <section class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-900/85 border border-slate-800 mb-4">
+      <span class="text-xs font-semibold text-slate-300">Geser Semua Timer:</span>
+      <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          onclick="adjustAllTimers(-60)"
+          class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95 transition"
+          title="Kurangi 1 menit pada semua timer aktif"
+        >
+          -1m
+        </button>
+        <button
+          type="button"
+          onclick="adjustAllTimers(-10)"
+          class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95 transition"
+          title="Kurangi 10 detik pada semua timer aktif"
+        >
+          -10s
+        </button>
+        <button
+          type="button"
+          onclick="adjustAllTimers(10)"
+          class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 active:scale-95 transition"
+          title="Tambah 10 detik pada semua timer aktif"
+        >
+          +10s
+        </button>
+        <button
+          type="button"
+          onclick="adjustAllTimers(60)"
+          class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 active:scale-95 transition"
+          title="Tambah 1 menit pada semua timer aktif"
+        >
+          +1m
+        </button>
+      </div>
+    </section>
+
+    <!-- Daftar Kartu Timer Boss -->
+    <main id="bossList" class="space-y-3"></main>
+
+    <!-- Input File Tersembunyi untuk Upload Potret Kustom per Boss -->
+    <input
+      id="avatarUploadInput"
+      type="file"
+      accept="image/*"
+      class="hidden"
+      onchange="handleAvatarFileChange(event)"
+    />
+
+    <!-- Catatan Singkat Penggunaan -->
+    <footer class="mt-6 text-center text-[11px] text-slate-500 space-y-1">
+      <p>Ketuk angka waktu untuk edit manual • Klik <strong class="text-slate-400">Mati</strong> untuk reset timer respawn otomatis.</p>
+      <p>Ketuk foto monster jika ingin mengganti dengan gambar/screenshot kustom.</p>
+      <p class="text-slate-600">💡 Gunakan Export/Import untuk backup manual. Data otomatis sync ke Google Sheets.</p>
+      <p class="text-violet-400">📲 Aktifkan Push Notif untuk notifikasi spawn di HP (meski tab tertutup/layar mati).</p>
+    </footer>
+  </div>
+
+  <!-- Modal Edit Waktu Manual -->
+  <div
+    id="editModal"
+    class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4"
+    onclick="if(event.target === this) closeEditModal()"
+  >
+    <div class="w-full max-w-xs rounded-2xl bg-slate-900 border border-slate-700 p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-1">
+        <h2 id="modalBossName" class="text-base font-bold text-white">Edit Waktu</h2>
+        <span id="modalBossBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-md">MVP</span>
+      </div>
+      <p class="text-xs text-slate-400 mb-4">Masukkan sisa waktu dari dalam game:</p>
+
+      <div class="grid grid-cols-3 gap-2.5 mb-5">
+        <div>
+          <label for="inputHours" class="block text-[11px] font-medium text-slate-400 mb-1 text-center">Jam</label>
+          <input
+            id="inputHours"
+            type="number"
+            min="0"
+            max="23"
+            class="w-full rounded-xl bg-slate-800 border border-slate-700 py-2.5 text-center text-base font-bold text-white tabular-nums focus:outline-none focus:border-amber-400"
+          />
+        </div>
+        <div>
+          <label for="inputMinutes" class="block text-[11px] font-medium text-slate-400 mb-1 text-center">Menit</label>
+          <input
+            id="inputMinutes"
+            type="number"
+            min="0"
+            max="59"
+            class="w-full rounded-xl bg-slate-800 border border-slate-700 py-2.5 text-center text-base font-bold text-white tabular-nums focus:outline-none focus:border-amber-400"
+          />
+        </div>
+        <div>
+          <label for="inputSeconds" class="block text-[11px] font-medium text-slate-400 mb-1 text-center">Detik</label>
+          <input
+            id="inputSeconds"
+            type="number"
+            min="0"
+            max="59"
+            class="w-full rounded-xl bg-slate-800 border border-slate-700 py-2.5 text-center text-base font-bold text-white tabular-nums focus:outline-none focus:border-amber-400"
+          />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onclick="closeEditModal()"
+          class="py-2.5 px-3 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 transition"
+        >
+          Batal
+        </button>
+        <button
+          type="button"
+          onclick="saveManualTime()"
+          class="py-2.5 px-3 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition"
+        >
+          Simpan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ========== KONFIGURASI CLOUD (Google Apps Script) ==========
+    const CLOUD_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbw78sQ4pjtDRl-Wk2H3rLgOHcwm_ckumgmuEaVr-w_AbJcaVY7RBeemdTydeoWDnZ3T/exec";
+    const CLOUD_KEY = "roy_yggdrasil_ch1";
+    let cloudSyncEnabled = true;
+    let lastSyncTime = null;
+    let isSyncing = false;
+    let pendingSync = false;
+
+    // ========== KONFIGURASI PUSH NOTIFIKASI (Railway) ==========
+    // ⚠️ GANTI DUA NILAI INI SETELAH DEPLOY KE RAILWAY:
+    // 1. PUSH_VAPID_PUBLIC_KEY  →  Public Key dari `npx web-push generate-vapid-keys`
+    // 2. PUSH_SERVER_URL         →  URL HTTPS Railway (contoh: https://roy-timer-push.up.railway.app)
+    const PUSH_VAPID_PUBLIC_KEY = "YOUR_VAPID_PUBLIC_KEY_HERE"; // ← ISI DI SINI
+    const PUSH_SERVER_URL = "http://localhost:3000";            // ← GANTI KE URL RAILWAY HTTPS
+    let pushEnabled = false;
+    let pushSubscription = null;
+    let swRegistration = null;
+
+    // ========== KONFIGURASI LOKAL ==========
+    const STORAGE_KEY = "roy_boss_timer_dex_v3";
+    const AVATAR_STORAGE_KEY = "roy_boss_custom_avatars_v1";
+    const IDB_DB_NAME = "roy_boss_timer_db";
+    const IDB_STORE_NAME = "timer_data";
+
+    // Waktu referensi saat screenshot timer terbaru diambil (Rabu, 16 Des 2026 pukul 01:23:00 GMT+8)
+    const SNAPSHOT_TIME_MS = new Date("2026-12-16T01:23:00+08:00").getTime();
+
+    // Database lengkap 6 MVP (Respawn 4 Jam) & 6 Mini (Respawn 3 Jam) sesuai 4 screenshot terbaru
+    const INITIAL_BOSSES = [
+      // MVP (4 Jam = 14.400 detik)
+      { id: "eddga", name: "Eddga", type: "MVP", level: 25, race: "Brute", element: "Fire", size: "L", map: "Payon East Forest", initialSec: 2 * 3600 + 27 * 60 + 23 },
+      { id: "phreeoni", name: "Phreeoni", type: "MVP", level: 25, race: "Brute", element: "Neutral", size: "L", map: "Sograt Desert", initialSec: 2 * 3600 + 42 * 60 + 15 },
+      { id: "maya", name: "Maya", type: "MVP", level: 35, race: "Insect", element: "Earth", size: "M", map: "Ant Cavern", initialSec: 2 * 3600 + 53 * 60 + 12 },
+      { id: "kraken", name: "Kraken", type: "MVP", level: 32, race: "Fish", element: "Water", size: "L", map: "Underwater Cave", initialSec: 3 * 3600 + 18 * 60 + 2 },
+      { id: "mistress", name: "Mistress", type: "MVP", level: 25, race: "Insect", element: "Wind", size: "S", map: "Mjolnir Mountains", initialSec: 3 * 3600 + 29 * 60 + 14 },
+      { id: "pharaoh", name: "Pharaoh", type: "MVP", level: 40, race: "Demi-Human", element: "Shadow", size: "M", map: "Sphinx Cavern", initialSec: 1 * 3600 + 20 * 60 + 55 },
+
+      // Mini (3 Jam = 10.800 detik)
+      { id: "dragonfly", name: "Dragon Fly", type: "MINI", level: 25, race: "Insect", element: "Wind", size: "S", map: "Sograt Desert", initialSec: 2 * 3600 + 30 * 60 + 59 },
+      { id: "eclipse", name: "Eclipse", type: "MINI", level: 25, race: "Brute", element: "Neutral", size: "S", map: "Prontera South Gate", initialSec: 2 * 3600 + 35 * 60 + 3 },
+      { id: "deviling", name: "Deviling", type: "MINI", level: 35, race: "Demon", element: "Shadow", size: "M", map: "Prontera West Gate", initialSec: 2 * 3600 + 41 * 60 + 7 },
+      { id: "ghostring", name: "Ghostring", type: "MINI", level: 32, race: "Demon", element: "Ghost", size: "S", map: "Treasure Ship", initialSec: 1 * 3600 + 2 * 60 + 45 },
+      { id: "angeling", name: "Angeling", type: "MINI", level: 40, race: "Angel", element: "Holy", size: "M", map: "Prontera South Gate", initialSec: 1 * 3600 + 12 * 60 + 23 },
+      { id: "mastering", name: "Mastering", type: "MINI", level: 25, race: "Plant", element: "Water", size: "M", map: "Labyrinth Forest", initialSec: 1 * 3600 + 21 * 60 + 40 }
+    ];
+
+    // Gaya warna & ikon elemen sesuai tampilan Monster Book dalam game
+    const ELEMENT_STYLES = {
+      Fire:    { bg: "bg-rose-500/20 text-rose-300 border-rose-500/40", icon: "🔥" },
+      Neutral: { bg: "bg-slate-600/35 text-slate-200 border-slate-500/40", icon: "⚪" },
+      Earth:   { bg: "bg-amber-600/25 text-amber-300 border-amber-500/40", icon: "⛰️" },
+      Water:   { bg: "bg-sky-500/20 text-sky-300 border-sky-500/40", icon: "💧" },
+      Wind:    { bg: "bg-teal-500/20 text-teal-300 border-teal-500/40", icon: "🌀" },
+      Shadow:  { bg: "bg-purple-500/25 text-purple-300 border-purple-500/40", icon: "💀" },
+      Ghost:   { bg: "bg-indigo-500/25 text-indigo-300 border-indigo-400/40", icon: "👻" },
+      Holy:    { bg: "bg-yellow-400/20 text-yellow-200 border-yellow-400/40", icon: "✨" }
+    };
+
+    // Ilustrasi potret karakter khas untuk setiap MVP & Mini RO Yggdrasil
+    function getBossIllustrationSVG(id) {
+      switch (id) {
+        case "eddga": return `<svg viewBox="0 0 80 80" class="w-full h-full"><defs><linearGradient id="bg-eddga" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#86efac"/><stop offset="100%" stop-color="#15803d"/></linearGradient></defs><rect width="80" height="80" fill="url(#bg-eddga)"/><circle cx="22" cy="24" r="9" fill="#ea580c" stroke="#431407" stroke-width="2"/><circle cx="58" cy="24" r="9" fill="#ea580c" stroke="#431407" stroke-width="2"/><ellipse cx="40" cy="43" rx="22" ry="20" fill="#f97316" stroke="#431407" stroke-width="2.2"/><path d="M27 52 Q40 61 53 52 L50 62 Q40 66 30 62 Z" fill="#fff7ed"/><path d="M35 24 L40 31 L45 24 M21 38 L29 40 M59 38 L51 40" stroke="#431407" stroke-width="2.5" stroke-linecap="round" fill="none"/><path d="M28 38 L35 40 M52 38 L45 40" stroke="#1c1917" stroke-width="3" stroke-linecap="round"/><polygon points="37,44 43,44 40,48" fill="#7c2d12"/><path d="M42 50 L24 58" stroke="#78350f" stroke-width="3" stroke-linecap="round"/><ellipse cx="22" cy="57" rx="4.5" ry="5.5" fill="#d97706" stroke="#451a03" stroke-width="1.5"/></svg>`;
+        case "phreeoni": return `<svg viewBox="0 0 80 80" class="w-full h-full"><defs><linearGradient id="bg-phree" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fde68a"/><stop offset="100%" stop-color="#d97706"/></linearGradient></defs><rect width="80" height="80" fill="url(#bg-phree)"/><path d="M33 21 L28 11 M40 20 L40 9 M47 21 L52 11" stroke="#16a34a" stroke-width="3.5" stroke-linecap="round"/><ellipse cx="40" cy="45" rx="24" ry="22" fill="#f472b6" stroke="#831843" stroke-width="2"/><ellipse cx="32" cy="29" rx="5" ry="3.2" fill="#ffffff" stroke="#831843" stroke-width="1.2"/><circle cx="32" cy="29" r="2" fill="#15803d"/><ellipse cx="48" cy="29" rx="5" ry="3.2" fill="#ffffff" stroke="#831843" stroke-width="1.2"/><circle cx="48" cy="29" r="2" fill="#15803d"/><rect x="21" y="36" width="38" height="17" rx="8" fill="#fef3c7" stroke="#831843" stroke-width="2"/><path d="M27 36 V53 M33 36 V53 M40 36 V53 M47 36 V53 M53 36 V53" stroke="#92400e" stroke-width="1.8"/></svg>`;
+        case "maya": return `<svg viewBox="0 0 80 80" class="w-full h-full"><rect width="80" height="80" fill="#b45309"/><circle cx="40" cy="40" r="36" fill="#fef3c7" opacity="0.15"/><path d="M28 24 Q20 12 16 14 M52 24 Q60 12 64 14" stroke="#422006" stroke-width="2.5" fill="none" stroke-linecap="round"/><path d="M20 42 Q20 20 40 20 Q60 20 60 42 Z" fill="#65a30d" stroke="#365314" stroke-width="2"/><ellipse cx="29" cy="29" rx="6" ry="4.5" fill="#ef4444" stroke="#7f1d1d" stroke-width="1.5"/><ellipse cx="51" cy="29" rx="6" ry="4.5" fill="#ef4444" stroke="#7f1d1d" stroke-width="1.5"/><circle cx="40" cy="46" r="14" fill="#fde68a" stroke="#78350f" stroke-width="1.8"/><circle cx="35" cy="45" r="2.2" fill="#451a03"/><circle cx="45" cy="45" r="2.2" fill="#451a03"/><path d="M37 51 Q40 54 43 51" stroke="#b91c1c" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>`;
+        case "kraken": return `<svg viewBox="0 0 80 80" class="w-full h-full"><defs><linearGradient id="bg-kraken" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#0369a1"/></linearGradient></defs><rect width="80" height="80" fill="url(#bg-kraken)"/><path d="M24 38 L40 12 L56 38 Z" fill="#fde68a" stroke="#78350f" stroke-width="2" stroke-linejoin="round"/><ellipse cx="40" cy="28" rx="3.5" ry="5.5" fill="#fef08a" stroke="#78350f" stroke-width="1.5"/><line x1="40" y1="24" x2="40" y2="32" stroke="#451a03" stroke-width="1.8"/><rect x="23" y="36" width="34" height="19" rx="9" fill="#fef3c7" stroke="#78350f" stroke-width="2"/><ellipse cx="33" cy="45" rx="5" ry="4" fill="#1e293b"/><circle cx="33" cy="45" r="2" fill="#facc15"/><ellipse cx="47" cy="45" rx="5" ry="4" fill="#1e293b"/><circle cx="47" cy="45" r="2" fill="#facc15"/><path d="M22 55 Q40 62 58 55" stroke="#92400e" stroke-width="5" stroke-linecap="round" fill="none"/></svg>`;
+        case "mistress": return `<svg viewBox="0 0 80 80" class="w-full h-full"><rect width="80" height="80" fill="#4d7c0f"/><ellipse cx="18" cy="44" rx="13" ry="6" transform="rotate(-20 18 44)" fill="#f472b6" opacity="0.85"/><ellipse cx="62" cy="44" rx="13" ry="6" transform="rotate(20 62 44)" fill="#f472b6" opacity="0.85"/><line x1="33" y1="25" x2="29" y2="15" stroke="#fde047" stroke-width="2.5"/><line x1="47" y1="25" x2="51" y2="15" stroke="#fde047" stroke-width="2.5"/><circle cx="29" cy="14" r="4" fill="#fef08a" stroke="#ca8a04" stroke-width="1.2"/><circle cx="51" cy="14" r="4" fill="#fef08a" stroke="#ca8a04" stroke-width="1.2"/><circle cx="40" cy="41" r="16" fill="#fde68a" stroke="#854d0e" stroke-width="2"/><ellipse cx="33" cy="41" rx="4.5" ry="5.5" fill="#db2777"/><ellipse cx="47" cy="41" rx="4.5" ry="5.5" fill="#db2777"/><polygon points="40,28 43,32 40,36 37,32" fill="#e11d48"/></svg>`;
+        case "pharaoh": return `<svg viewBox="0 0 80 80" class="w-full h-full"><rect width="80" height="80" fill="#92400e"/><path d="M21 56 L26 22 Q40 14 54 22 L59 56 Z" fill="#1e3a8a" stroke="#facc15" stroke-width="2"/><path d="M24 30 H56 M23 38 H57 M22 46 H58" stroke="#facc15" stroke-width="2"/><path d="M30 32 H50 V48 Q40 56 30 48 Z" fill="#a16207" stroke="#451a03" stroke-width="1.5"/><line x1="33" y1="39" x2="38" y2="40" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round"/><line x1="47" y1="39" x2="42" y2="40" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round"/><rect x="38" y="51" width="4" height="11" rx="1.5" fill="#facc15"/></svg>`;
+        case "dragonfly": return `<svg viewBox="0 0 80 80" class="w-full h-full"><rect width="80" height="80" fill="#d97706"/><ellipse cx="22" cy="27" rx="14" ry="5.5" transform="rotate(-25 22 27)" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/><ellipse cx="58" cy="27" rx="14" ry="5.5" transform="rotate(25 58 27)" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/><ellipse cx="40" cy="46" rx="14" ry="17" fill="#4d7c0f" stroke="#1a2e05" stroke-width="2"/><circle cx="33" cy="37" r="8" fill="#d1fae5" stroke="#065f46" stroke-width="1.8"/><circle cx="47" cy="37" r="8" fill="#d1fae5" stroke="#065f46" stroke-width="1.8"/><rect x="38" y="48" width="4" height="7" rx="2" fill="#f472b6"/></svg>`;
+        case "eclipse": return `<svg viewBox="0 0 80 80" class="w-full h-full"><rect width="80" height="80" fill="#16a34a"/><path d="M31 34 L21 12 Q29 14 36 31 Z" fill="#e0f2fe" stroke="#3b82f6" stroke-width="1.8"/><path d="M49 34 L59 12 Q51 14 44 31 Z" fill="#e0f2fe" stroke="#3b82f6" stroke-width="1.8"/><ellipse cx="40" cy="47" rx="20" ry="16" fill="#f0f9ff" stroke="#3b82f6" stroke-width="2"/><circle cx="33" cy="46" r="2.8" fill="#ef4444"/><circle cx="47" cy="46" r="2.8" fill="#ef4444"/><path d="M38 51 Q40 53 42 51" stroke="#64748b" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>`;
+        case "deviling": return `<svg viewBox="0 0 80 80" class="w-full h-full"><rect width="80" height="80" fill="#312e81"/><path d="M21 38 L8 28 L12 42 L18 45 Z" fill="#581c87" stroke="#3b0764" stroke-width="1.5"/><path d="M59 38 L72 28 L68 42 L62 45 Z" fill="#581c87" stroke="#3b0764" stroke-width="1.5"/><path d="M40 22 Q58 26 58 46 Q58 60 40 60 Q22 60 22 46 Q22 26 40 22 Z" fill="#7e22ce" stroke="#3b0764" stroke-width="2"/><polygon points="28,41 37,44 31,48" fill="#1e1b4b"/><polygon points="52,41 43,44 49,48" fill="#1e1b4b"/><path d="M36 52 Q40 55 44 52" stroke="#1e1b4b" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`;
+        case "ghostring": return `<svg viewBox="0 0 80 80" class="w-full h-full"><rect width="80" height="80" fill="#1e293b"/><path d="M40 16 Q54 32 56 54 L48 58 L40 54 L32 58 L24 54 Q26 32 40 16 Z" fill="#cbd5e1" stroke="#64748b" stroke-width="2"/><ellipse cx="34" cy="39" rx="4" ry="2.6" transform="rotate(-12 34 39)" fill="#334155"/><ellipse cx="46" cy="39" rx="4" ry="2.6" transform="rotate(12 46 39)" fill="#334155"/><path d="M36 48 Q40 45 44 48" stroke="#334155" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>`;
+        case "angeling": return `<svg viewBox="0 0 80 80" class="w-full h-full"><rect width="80" height="80" fill="#15803d"/><path d="M22 38 Q10 28 13 42 Q17 46 23 44 Z" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/><path d="M58 38 Q70 28 67 42 Q63 46 57 44 Z" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/><path d="M40 25 Q58 29 58 48 Q58 61 40 61 Q22 61 22 48 Q22 29 40 25 Z" fill="#fda4af" stroke="#e11d48" stroke-width="1.8"/><ellipse cx="40" cy="22" rx="12" ry="3.2" fill="none" stroke="#facc15" stroke-width="3"/><circle cx="33" cy="43" r="2.6" fill="#1e293b"/><circle cx="47" cy="43" r="2.6" fill="#1e293b"/><path d="M36 49 Q38 52 40 49 Q42 52 44 49" stroke="#9f1239" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>`;
+        case "mastering":
+        default: return `<svg viewBox="0 0 80 80" class="w-full h-full"><rect width="80" height="80" fill="#166534"/><path d="M40 24 Q59 28 59 48 Q59 61 40 61 Q21 61 21 48 Q21 28 40 24 Z" fill="#fb7185" stroke="#9f1239" stroke-width="2"/><polygon points="31,25 34,15 40,21 46,15 49,25" fill="#facc15" stroke="#a16207" stroke-width="1.5"/><line x1="30" y1="39" x2="36" y2="41" stroke="#1e293b" stroke-width="2.4" stroke-linecap="round"/><line x1="50" y1="39" x2="44" y2="41" stroke="#1e293b" stroke-width="2.4" stroke-linecap="round"/><circle cx="33" cy="44" r="2.3" fill="#1e293b"/><circle cx="47" cy="44" r="2.3" fill="#1e293b"/><path d="M31 50 Q36 47 40 50 Q44 47 49 50" stroke="#1e293b" stroke-width="3" fill="none" stroke-linecap="round"/></svg>`;
+      }
+    }
+
+    let bosses = [];
+    let customAvatars = {};
+    let currentFilter = "ALL";
+    let soundEnabled = true;
+    let editingBossId = null;
+    let uploadingAvatarBossId = null;
+    let sharedAudioCtx = null;
+    let lastCountdownAlarmSec = null;
+    const notified5MinIds = new Set();
+    const notified2MinIds = new Set();
+    const notifiedSpawnIds = new Set();
+
+    // ========== LAYARAN PENYIMPANAN MULTI-TIER ==========
+    let storageMode = "memory"; // "localStorage" | "sessionStorage" | "indexedDB" | "memory"
+    let idbReady = false;
+
+    // Deteksi storage yang tersedia
+    function detectStorage() {
+      // 1. Coba localStorage
+      try {
+        localStorage.setItem("__test__", "x");
+        localStorage.removeItem("__test__");
+        storageMode = "localStorage";
+        return;
+      } catch (e) {}
+
+      // 2. Coba sessionStorage
+      try {
+        sessionStorage.setItem("__test__", "x");
+        sessionStorage.removeItem("__test__");
+        storageMode = "sessionStorage";
+        return;
+      } catch (e) {}
+
+      // 3. Coba IndexedDB
+      if (window.indexedDB) {
+        storageMode = "indexedDB";
+        initIndexedDB();
+        return;
+      }
+
+      // 4. Fallback: memory only
+      storageMode = "memory";
+    }
+
+    function initIndexedDB() {
+      const request = indexedDB.open(IDB_DB_NAME, 1);
+      request.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(IDB_STORE_NAME)) {
+          db.createObjectStore(IDB_STORE_NAME);
+        }
+      };
+      request.onsuccess = (e) => {
+        idbReady = true;
+        loadFromIndexedDB();
+      };
+      request.onerror = () => {
+        storageMode = "memory";
+        updateStorageBadge();
+      };
+    }
+
+    function idbGet(key) {
+      return new Promise((resolve, reject) => {
+        if (!idbReady) return reject("IDB not ready");
+        const db = indexedDB.open(IDB_DB_NAME, 1).result;
+        if (!db) return reject("No DB");
+        const tx = db.transaction(IDB_STORE_NAME, "readonly");
+        const store = tx.objectStore(IDB_STORE_NAME);
+        const req = store.get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function idbSet(key, value) {
+      return new Promise((resolve, reject) => {
+        if (!idbReady) return reject("IDB not ready");
+        const db = indexedDB.open(IDB_DB_NAME, 1).result;
+        if (!db) return reject("No DB");
+        const tx = db.transaction(IDB_STORE_NAME, "readwrite");
+        const store = tx.objectStore(IDB_STORE_NAME);
+        const req = store.put(value, key);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function loadFromIndexedDB() {
+      try {
+        const [timerData, avatarData] = await Promise.all([
+          idbGet(STORAGE_KEY),
+          idbGet(AVATAR_STORAGE_KEY)
+        ]);
+        if (timerData) applyLoadedData(timerData);
+        if (avatarData) customAvatars = avatarData;
+        updateStorageBadge();
+        renderList();
+      } catch (e) {
+        storageMode = "memory";
+        updateStorageBadge();
+        renderList();
+      }
+    }
+
+    // Generic load/save
+    function loadFromStorage(key) {
+      try {
+        if (storageMode === "localStorage") return localStorage.getItem(key);
+        if (storageMode === "sessionStorage") return sessionStorage.getItem(key);
+      } catch (e) {}
+      return null;
+    }
+
+    function saveToStorage(key, value) {
+      try {
+        if (storageMode === "localStorage") { localStorage.setItem(key, value); return; }
+        if (storageMode === "sessionStorage") { sessionStorage.setItem(key, value); return; }
+        if (storageMode === "indexedDB" && idbReady) { idbSet(key, value); return; }
+      } catch (e) {}
+    }
+
+    function removeFromStorage(key) {
+      try {
+        if (storageMode === "localStorage") { localStorage.removeItem(key); return; }
+        if (storageMode === "sessionStorage") { sessionStorage.removeItem(key); return; }
+        if (storageMode === "indexedDB" && idbReady) {
+          const db = indexedDB.open(IDB_DB_NAME, 1).result;
+          if (db) {
+            const tx = db.transaction(IDB_STORE_NAME, "readwrite");
+            tx.objectStore(IDB_STORE_NAME).delete(key);
+          }
+          return;
+        }
+      } catch (e) {}
+    }
+
+    function updateStorageBadge() {
+      const badge = document.getElementById("storageBadge");
+      if (!badge) return;
+      badge.textContent = storageMode === "localStorage" ? "LocalStorage" :
+                          storageMode === "sessionStorage" ? "SessionStorage" :
+                          storageMode === "indexedDB" ? "IndexedDB" : "Memory Only";
+      badge.className = "storage-badge " +
+        (storageMode === "localStorage" ? "storage-local" :
+         storageMode === "sessionStorage" ? "storage-session" :
+         storageMode === "indexedDB" ? "storage-indexeddb" : "storage-memory");
+    }
+
+    function applyLoadedData(parsed) {
+      if (!parsed || !Array.isArray(parsed.bosses) || parsed.bosses.length !== INITIAL_BOSSES.length) return;
+      soundEnabled = parsed.soundEnabled !== undefined ? parsed.soundEnabled : true;
+      bosses = INITIAL_BOSSES.map(base => {
+        const found = parsed.bosses.find(item => item.id === base.id);
+        return {
+          ...base,
+          targetTimestamp: found ? found.targetTimestamp : (SNAPSHOT_TIME_MS + base.initialSec * 1000),
+          count: found ? (found.count || 0) : 0,
+          gracePeriodStart: found ? (found.gracePeriodStart || null) : null
+        };
+      });
+    }
+
+    // ========== PUSH NOTIFICATION FUNCTIONS ==========
+    function urlBase64ToUint8Array(base64String) {
+      const padding = '='.repeat((4 - base64String.length % 4) % 4);
+      const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+      const rawData = window.atob(base64);
+      const outputArray = new Uint8Array(rawData.length);
+      for (let i = 0; i < rawData.length; ++i) {
+        outputArray[i] = rawData.charCodeAt(i);
+      }
+      return outputArray;
+    }
+
+    async function registerServiceWorker() {
+      if (!('serviceWorker' in navigator)) {
+        console.warn('[Push] Service Worker not supported');
+        return false;
+      }
+      try {
+        swRegistration = await navigator.serviceWorker.register('./sw.js');
+        console.log('[Push] SW registered:', swRegistration.scope);
+        return true;
+      } catch (e) {
+        console.error('[Push] SW registration failed:', e);
+        return false;
+      }
+    }
+
+    async function requestNotificationPermission() {
+      if (!('Notification' in window)) {
+        console.warn('[Push] Notification API not supported');
+        return false;
+      }
+      const permission = await Notification.requestPermission();
+      return permission === 'granted';
+    }
+
+    async function subscribeToPush() {
+      if (!swRegistration) return null;
+      try {
+        const applicationServerKey = urlBase64ToUint8Array(PUSH_VAPID_PUBLIC_KEY);
+        pushSubscription = await swRegistration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey
+        });
+        console.log('[Push] Subscribed:', pushSubscription);
+        return pushSubscription;
+      } catch (e) {
+        console.error('[Push] Subscribe failed:', e);
+        return null;
+      }
+    }
+
+    async function sendSubscriptionToServer(subscription) {
+      try {
+        const res = await fetch(`${PUSH_SERVER_URL}/api/subscribe`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            subscription,
+            cloudKey: CLOUD_KEY
+          })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        console.log('[Push] Subscription saved on server:', data);
+        return true;
+      } catch (e) {
+        console.error('[Push] Failed to send subscription:', e);
+        return false;
+      }
+    }
+
+    async function sendScheduleToPushServer() {
+      if (!pushEnabled) return;
+      try {
+        const schedule = bosses
+          .filter(b => b.targetTimestamp > Date.now())
+          .map(b => ({
+            id: b.id,
+            name: b.name,
+            type: b.type,
+            element: b.element,
+            map: b.map,
+            targetTimestamp: b.targetTimestamp
+          }));
+        const res = await fetch(`${PUSH_SERVER_URL}/api/schedule`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cloudKey: CLOUD_KEY, schedule })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        console.log('[Push] Schedule sent to server');
+      } catch (e) {
+        console.error('[Push] Failed to send schedule:', e);
+      }
+    }
+
+    function updatePushBadge(status) {
+      const badge = document.getElementById("pushBadge");
+      const btn = document.getElementById("pushNotifBtn");
+      if (!badge) return;
+      const states = {
+        enabled: { text: "Push: On", class: "push-enabled", btnText: "📲 Push Notif" },
+        disabled: { text: "Push: Off", class: "push-disabled", btnText: "📲 Push Notif" },
+        pending: { text: "Push: Menghubungkan...", class: "push-pending", btnText: "📲 Menghubungkan..." }
+      };
+      const s = states[status] || states.disabled;
+      badge.textContent = s.text;
+      badge.className = "storage-badge " + s.class;
+      if (btn) btn.textContent = s.btnText;
+    }
+
+    async function enablePushNotifications() {
+      updatePushBadge('pending');
+      const permitted = await requestNotificationPermission();
+      if (!permitted) {
+        alert('Izin notifikasi ditolak. Aktifkan di pengaturan browser/HP.');
+        updatePushBadge('disabled');
+        return;
+      }
+      const registered = await registerServiceWorker();
+      if (!registered) {
+        updatePushBadge('disabled');
+        return;
+      }
+      const subscription = await subscribeToPush();
+      if (!subscription) {
+        updatePushBadge('disabled');
+        return;
+      }
+      const sent = await sendSubscriptionToServer(subscription);
+      if (!sent) {
+        updatePushBadge('disabled');
+        return;
+      }
+      pushEnabled = true;
+      updatePushBadge('enabled');
+      // Send current schedule to push server
+      await sendScheduleToPushServer();
+      alert('✅ Push Notifikasi aktif! Notifikasi spawn akan tampil di HP (meski tab tertutup).');
+    }
+
+    async function disablePushNotifications() {
+      if (pushSubscription) {
+        try {
+          await pushSubscription.unsubscribe();
+        } catch (e) {}
+        pushSubscription = null;
+      }
+      pushEnabled = false;
+      updatePushBadge('disabled');
+      // Optionally notify server to remove subscription
+      try {
+        await fetch(`${PUSH_SERVER_URL}/api/subscribe`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cloudKey: CLOUD_KEY })
+        });
+      } catch (e) {}
+      alert('🔕 Push Notifikasi dimatikan.');
+    }
+
+    async function togglePushNotifications() {
+      if (pushEnabled) {
+        await disablePushNotifications();
+      } else {
+        await enablePushNotifications();
+      }
+    }
+
+    // Load push state from localStorage on startup
+    function loadPushState() {
+      try {
+        const saved = localStorage.getItem('roy_push_enabled');
+        if (saved === 'true' && PUSH_VAPID_PUBLIC_KEY !== "YOUR_VAPID_PUBLIC_KEY_HERE") {
+          // Auto-re-enable if previously enabled and VAPID key is set
+          setTimeout(() => enablePushNotifications(), 1000);
+        }
+      } catch (e) {}
+    }
+
+    function savePushState(enabled) {
+      try {
+        localStorage.setItem('roy_push_enabled', String(enabled));
+      } catch (e) {}
+    }
+
+    // Override enable/disable to save state
+    const originalEnable = enablePushNotifications;
+    enablePushNotifications = async function() {
+      await originalEnable();
+      savePushState(true);
+    };
+    const originalDisable = disablePushNotifications;
+    disablePushNotifications = async function() {
+      await originalDisable();
+      savePushState(false);
+    };
+
+    // ========== CLOUD SYNC FUNCTIONS ==========
+    function buildCloudPayload() {
+      return {
+        key: CLOUD_KEY,
+        soundEnabled,
+        bosses: bosses.map(b => ({ id: b.id, targetTimestamp: b.targetTimestamp, count: b.count || 0, gracePeriodStart: b.gracePeriodStart || null })),
+        updatedAt: Date.now()
+      };
+    }
+
+    function updateSyncBadge(status, text) {
+      const badge = document.getElementById("syncBadge");
+      const btn = document.getElementById("syncCloudBtn");
+      if (!badge) return;
+      badge.textContent = text;
+      badge.className = "sync-badge " +
+        (status === "connected" ? "sync-connected" :
+         status === "offline" ? "sync-offline" :
+         status === "error" ? "sync-error" :
+         status === "syncing" ? "sync-pending sync-syncing" : "sync-pending");
+      if (btn) {
+        btn.disabled = status === "syncing";
+        btn.textContent = status === "syncing" ? "☁️ Menyinkron..." : "☁️ Sync Cloud";
+      }
+    }
+
+    async function fetchFromCloud() {
+      if (!cloudSyncEnabled) return null;
+      try {
+        const url = `${CLOUD_WEBAPP_URL}?key=${encodeURIComponent(CLOUD_KEY)}&_=${Date.now()}`;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 8000);
+        const res = await fetch(url, {
+          method: "GET",
+          signal: controller.signal,
+          redirect: "follow"
+        });
+        clearTimeout(timeoutId);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        let raw;
+        try {
+          raw = JSON.parse(text);
+        } catch (e) {
+          const cleaned = text.replace(/^\/\*O_o\*\/\s*/, "").trim();
+          raw = JSON.parse(cleaned);
+        }
+        // Handle new GAS response structure: { ok: true, key, updatedAt, data: {...} }
+        if (raw && raw.ok === false) {
+          console.warn("[Cloud] Fetch: server returned ok=false", raw);
+          return null;
+        }
+        const payload = raw?.data ?? raw; // fallback to raw if no data wrapper
+        const meta = { key: raw?.key, updatedAt: raw?.updatedAt ?? payload?.updatedAt };
+        if (!payload || !Array.isArray(payload.bosses)) {
+          console.warn("[Cloud] Fetch: missing or invalid data.bosses", { hasPayload: !!payload, keys: payload ? Object.keys(payload) : "none" });
+          return null;
+        }
+        if (payload.bosses.length !== INITIAL_BOSSES.length) {
+          console.warn("[Cloud] Fetch: bosses length mismatch", { got: payload.bosses.length, expected: INITIAL_BOSSES.length });
+          return null;
+        }
+        console.log("[Cloud] Fetch OK:", meta.updatedAt ? new Date(meta.updatedAt).toLocaleString() : "no timestamp", "| bosses:", payload.bosses.length);
+        return { ...payload, _meta: meta }; // attach meta for callers
+      } catch (e) {
+        console.error("[Cloud] Fetch failed:", e.name, e.message, e.stack);
+        return null;
+      }
+    }
+
+    async function pushToCloud() {
+      if (!cloudSyncEnabled || isSyncing) return false;
+      isSyncing = true;
+      pendingSync = false;
+      updateSyncBadge("syncing", "Cloud: Menyinkron...");
+      try {
+        const payload = buildCloudPayload();
+        console.log("[Cloud] Push payload:", { key: payload.key, bossCount: payload.bosses?.length, updatedAt: payload.updatedAt });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
+        const res = await fetch(CLOUD_WEBAPP_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+          redirect: "follow"
+        });
+        clearTimeout(timeoutId);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        let result;
+        try {
+          result = JSON.parse(text);
+        } catch (e) {
+          const cleaned = text.replace(/^\/\*O_o\*\/\s*/, "").trim();
+          result = JSON.parse(cleaned);
+        }
+        console.log("[Cloud] Push OK:", result);
+        lastSyncTime = Date.now();
+        updateSyncBadge("connected", `Cloud: Tersinkron ${new Date().toLocaleTimeString()}`);
+        // After successful push, also send schedule to push server
+        if (pushEnabled) await sendScheduleToPushServer();
+        return true;
+      } catch (e) {
+        console.error("[Cloud] Push failed:", e.name, e.message, e.stack);
+        updateSyncBadge("error", "Cloud: Gagal - " + e.message);
+        pendingSync = true;
+        return false;
+      } finally {
+        isSyncing = false;
+      }
+    }
+
+    async function syncToCloud() {
+      if (isSyncing) return;
+      const pushed = await pushToCloud();
+      if (pushed) {
+        // Setelah push berhasil, ambil data terbaru dari cloud dan terapkan
+        const cloudData = await fetchFromCloud();
+        if (cloudData && Array.isArray(cloudData.bosses) && cloudData.bosses.length === INITIAL_BOSSES.length) {
+          applyCloudData(cloudData);
+          saveBossData();
+          updateSoundButtonUI();
+          renderList();
+        }
+      }
+    }
+
+    function applyCloudData(cloudData) {
+      if (!cloudData || !Array.isArray(cloudData.bosses)) return false;
+      if (cloudData.bosses.length !== INITIAL_BOSSES.length) return false;
+
+      const cloudMap = new Map(cloudData.bosses.map(b => [b.id, {
+        targetTimestamp: b.targetTimestamp,
+        count: b.count ?? 0,
+        gracePeriodStart: b.gracePeriodStart ?? null
+      }]));
+
+      bosses = INITIAL_BOSSES.map(base => {
+        const cloudBoss = cloudMap.get(base.id);
+        const targetTimestamp = cloudBoss?.targetTimestamp ?? (SNAPSHOT_TIME_MS + base.initialSec * 1000);
+        const count = cloudBoss?.count ?? 0;
+        const gracePeriodStart = cloudBoss?.gracePeriodStart ?? null;
+        return { ...base, targetTimestamp, count, gracePeriodStart };
+      });
+
+      if (cloudData.soundEnabled !== undefined) soundEnabled = cloudData.soundEnabled;
+      // After applying cloud data, send schedule to push server
+      if (pushEnabled) sendScheduleToPushServer();
+      return true;
+    }
+
+    async function initialCloudLoad() {
+      updateSyncBadge("pending", "Cloud: Mengambil...");
+      const cloudData = await fetchFromCloud();
+      if (cloudData && Array.isArray(cloudData.bosses) && cloudData.bosses.length === INITIAL_BOSSES.length) {
+        applyCloudData(cloudData);
+        saveBossData();
+        updateSoundButtonUI();
+        renderList();
+        lastSyncTime = Date.now();
+        const meta = cloudData._meta;
+        const syncTime = meta?.updatedAt ? new Date(meta.updatedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
+        updateSyncBadge("connected", `Cloud: Tersinkron ${syncTime}`);
+        return true;
+      } else {
+        updateSyncBadge("offline", "Cloud: Offline (pakai lokal)");
+        renderList();
+        return false;
+      }
+    }
+
+    function triggerCloudSync() {
+      if (isSyncing) {
+        pendingSync = true;
+        return;
+      }
+      setTimeout(() => {
+        if (pendingSync || isSyncing) {
+          pendingSync = false;
+          pushToCloud();
+        }
+      }, 500);
+      pendingSync = true;
+    }
+
+    // ========== MEMUAT DATA ==========
+    async function loadBossData() {
+      detectStorage();
+
+      // Load avatars
+      try {
+        const savedAvatars = loadFromStorage(AVATAR_STORAGE_KEY);
+        if (savedAvatars) {
+          const parsed = JSON.parse(savedAvatars);
+          if (parsed && typeof parsed === "object") customAvatars = parsed;
+        }
+      } catch (e) {}
+
+      // Load timer data
+      try {
+        const raw = loadFromStorage(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.bosses) && parsed.bosses.length === INITIAL_BOSSES.length) {
+            applyLoadedData(parsed);
+            updateStorageBadge();
+            await initialCloudLoad();
+            return;
+          }
+        }
+      } catch (e) {}
+
+      // Default init
+      bosses = INITIAL_BOSSES.map(base => ({
+        ...base,
+        targetTimestamp: SNAPSHOT_TIME_MS + base.initialSec * 1000,
+        count: 0,
+        gracePeriodStart: null
+      }));
+      saveBossData();
+      updateStorageBadge();
+      await initialCloudLoad();
+    }
+
+    // Menyimpan state timer
+    function saveBossData() {
+      const payload = {
+        soundEnabled,
+        bosses: bosses.map(b => ({ id: b.id, targetTimestamp: b.targetTimestamp, count: b.count || 0, gracePeriodStart: b.gracePeriodStart || null }))
+      };
+      saveToStorage(STORAGE_KEY, JSON.stringify(payload));
+    }
+
+    function saveCustomAvatars() {
+      saveToStorage(AVATAR_STORAGE_KEY, JSON.stringify(customAvatars));
+    }
+
+    // ========== EXPORT / IMPORT BACKUP ==========
+    function exportBackup() {
+      const data = {
+        version: 3,
+        exportedAt: new Date().toISOString(),
+        storageMode,
+        soundEnabled,
+        bosses: bosses.map(b => ({ id: b.id, targetTimestamp: b.targetTimestamp, count: b.count || 0, gracePeriodStart: b.gracePeriodStart || null })),
+        customAvatars
+      };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `roy-timer-backup-${new Date().toISOString().slice(0,19).replace(/[:.]/g,"-")}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function importBackup(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const data = JSON.parse(e.target.result);
+          if (!data || !Array.isArray(data.bosses)) throw new Error("Format tidak valid");
+
+          if (data.bosses.length !== INITIAL_BOSSES.length) throw new Error("Jumlah boss tidak cocok");
+
+          soundEnabled = data.soundEnabled !== undefined ? data.soundEnabled : true;
+          bosses = INITIAL_BOSSES.map(base => {
+            const found = data.bosses.find(item => item.id === base.id);
+            return {
+              ...base,
+              targetTimestamp: found ? found.targetTimestamp : (SNAPSHOT_TIME_MS + base.initialSec * 1000),
+              count: found ? (found.count || 0) : 0,
+              gracePeriodStart: found ? (found.gracePeriodStart || null) : null
+            };
+          });
+
+          if (data.customAvatars && typeof data.customAvatars === "object") {
+            customAvatars = data.customAvatars;
+          }
+
+          notified5MinIds.clear();
+          notified2MinIds.clear();
+          notifiedSpawnIds.clear();
+
+          saveBossData();
+          saveCustomAvatars();
+          updateSoundButtonUI();
+          renderList();
+          triggerCloudSync();
+          if (pushEnabled) sendScheduleToPushServer();
+          alert("✅ Backup berhasil di-import!");
+        } catch (err) {
+          alert("❌ Import gagal: " + err.message);
+        }
+        event.target.value = "";
+      };
+      reader.readAsText(file);
+    }
+
+    // ========== AUDIO ==========
+    function playCountdownBeep(remSec) {
+      if (!soundEnabled) return;
+      try {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc1 = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc1.type = "square";
+        osc2.type = "sawtooth";
+        const baseFreq = remSec <= 3 ? 1318.51 : 1046.50;
+        osc1.frequency.setValueAtTime(baseFreq, now);
+        osc2.frequency.setValueAtTime(baseFreq * 1.5, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(0.45, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        osc1.connect(gain); osc2.connect(gain); gain.connect(ctx.destination);
+        osc1.start(now); osc2.start(now);
+        osc1.stop(now + 0.25); osc2.stop(now + 0.25);
+      } catch (e) {}
+    }
+
+    function playMilestoneAlarm(stage) {
+      if (!soundEnabled) return;
+      try {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const pulses = stage === 2 ? [0, 0.24, 0.48] : [0, 0.28];
+        pulses.forEach((offset, idx) => {
+          const osc1 = ctx.createOscillator();
+          const osc2 = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc1.type = "square"; osc2.type = "triangle";
+          const freq = stage === 2 ? (987.77 + idx * 165) : (880 + idx * 166.5);
+          osc1.frequency.setValueAtTime(freq, now + offset);
+          osc2.frequency.setValueAtTime(freq * 2, now + offset);
+          gain.gain.setValueAtTime(0.001, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.48, now + offset + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.22);
+          osc1.connect(gain); osc2.connect(gain); gain.connect(ctx.destination);
+          osc1.start(now + offset); osc2.start(now + offset);
+          osc1.stop(now + offset + 0.23); osc2.stop(now + offset + 0.23);
+        });
+      } catch (e) {}
+    }
+
+    function playChime() {
+      if (!soundEnabled) return;
+      try {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc1 = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc1.type = "square"; osc2.type = "sawtooth";
+        osc1.frequency.setValueAtTime(880.0, now);
+        osc1.frequency.setValueAtTime(1174.66, now + 0.14);
+        osc1.frequency.setValueAtTime(1567.98, now + 0.28);
+        osc2.frequency.setValueAtTime(1318.51, now);
+        osc2.frequency.setValueAtTime(1567.98, now + 0.14);
+        osc2.frequency.setValueAtTime(2093.0, now + 0.28);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(0.55, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+        osc1.connect(gain); osc2.connect(gain); gain.connect(ctx.destination);
+        osc1.start(now); osc2.start(now);
+        osc1.stop(now + 0.74); osc2.stop(now + 0.74);
+      } catch (e) {}
+    }
+
+    function getAudioContext() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+      if (sharedAudioCtx.state === "suspended") sharedAudioCtx.resume().catch(() => {});
+      return sharedAudioCtx;
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      updateSoundButtonUI();
+      saveBossData();
+      syncToCloud();
+      if (soundEnabled) { getAudioContext(); playChime(); }
+    }
+
+    function updateSoundButtonUI() {
+      const btn = document.getElementById("soundToggleBtn");
+      const icon = document.getElementById("soundIcon");
+      const label = document.getElementById("soundLabel");
+      if (!btn || !icon || !label) return;
+      if (soundEnabled) {
+        icon.textContent = "🔔"; label.textContent = "Suara ON";
+        btn.className = "flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-slate-800/90 border-slate-700 text-emerald-400 hover:bg-slate-800";
+      } else {
+        icon.textContent = "🔕"; label.textContent = "Suara OFF";
+        btn.className = "flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-slate-900 border-slate-800 text-slate-400 hover:bg-slate-800";
+      }
+    }
+
+    // ========== UI LOGIC ==========
+    function setFilter(filter) {
+      currentFilter = filter;
+      document.querySelectorAll(".filter-tab").forEach(btn => {
+        const isActive = btn.getAttribute("data-filter") === filter;
+        btn.className = isActive
+          ? "filter-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition bg-slate-700 text-white shadow-sm"
+          : "filter-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition text-slate-400 hover:text-white";
+      });
+      renderList();
+    }
+
+    function openEditModal(id) {
+      const target = bosses.find(b => b.id === id);
+      if (!target) return;
+      editingBossId = id;
+      const remSec = Math.max(0, Math.floor((target.targetTimestamp - Date.now()) / 1000));
+      const h = Math.floor(remSec / 3600);
+      const m = Math.floor((remSec % 3600) / 60);
+      const s = remSec % 60;
+      document.getElementById("modalBossName").textContent = target.name;
+      const badge = document.getElementById("modalBossBadge");
+      badge.textContent = target.type;
+      badge.className = target.type === "MVP"
+        ? "text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40"
+        : "text-[10px] font-bold px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 border border-sky-500/40";
+      document.getElementById("inputHours").value = h;
+      document.getElementById("inputMinutes").value = m;
+      document.getElementById("inputSeconds").value = s;
+      const modal = document.getElementById("editModal");
+      modal.classList.remove("hidden"); modal.classList.add("flex");
+    }
+
+    function closeEditModal() {
+      editingBossId = null;
+      const modal = document.getElementById("editModal");
+      modal.classList.add("hidden"); modal.classList.remove("flex");
+    }
+
+    function saveManualTime() {
+      if (!editingBossId) return;
+      const target = bosses.find(b => b.id === editingBossId);
+      if (!target) return;
+      const h = Math.max(0, parseInt(document.getElementById("inputHours").value || "0", 10));
+      const m = Math.max(0, Math.min(59, parseInt(document.getElementById("inputMinutes").value || "0", 10)));
+      const s = Math.max(0, Math.min(59, parseInt(document.getElementById("inputSeconds").value || "0", 10)));
+      const totalSec = h * 3600 + m * 60 + s;
+      target.targetTimestamp = Date.now() + totalSec * 1000;
+      target.gracePeriodStart = null;
+      if (totalSec > 300) notified5MinIds.delete(target.id);
+      if (totalSec > 120) notified2MinIds.delete(target.id);
+      if (totalSec > 0) notifiedSpawnIds.delete(target.id);
+      saveBossData(); closeEditModal(); renderList(); syncToCloud();
+    }
+
+    function markBossDead(id) {
+      const target = bosses.find(b => b.id === id);
+      if (!target) return;
+      const respawnHours = target.type === "MVP" ? 4 : 3;
+      target.targetTimestamp = Date.now() + respawnHours * 3600 * 1000;
+      target.gracePeriodStart = null;
+      notified5MinIds.delete(id); notified2MinIds.delete(id); notifiedSpawnIds.delete(id);
+      saveBossData(); renderList(); syncToCloud();
+    }
+
+    function resetCount(id) {
+      const target = bosses.find(b => b.id === id);
+      if (!target) return;
+      target.count = 0;
+      saveBossData(); renderList(); syncToCloud();
+    }
+
+    function adjustBossTimer(id, deltaSec) {
+      const target = bosses.find(b => b.id === id);
+      if (!target) return;
+      const now = Date.now();
+      const currentBase = Math.max(now, target.targetTimestamp);
+      const nextTimestamp = Math.max(now, currentBase + deltaSec * 1000);
+      target.targetTimestamp = nextTimestamp;
+      target.gracePeriodStart = null;
+      const remSec = Math.floor((nextTimestamp - now) / 1000);
+      if (remSec > 300) notified5MinIds.delete(id);
+      if (remSec > 120) notified2MinIds.delete(id);
+      if (remSec > 0) notifiedSpawnIds.delete(id);
+      saveBossData(); renderList(); syncToCloud();
+    }
+
+    function adjustAllTimers(deltaSec) {
+      const now = Date.now();
+      let changed = false;
+      bosses.forEach(boss => {
+        if (boss.targetTimestamp > now) {
+          const nextTimestamp = Math.max(now, boss.targetTimestamp + deltaSec * 1000);
+          boss.targetTimestamp = nextTimestamp;
+          boss.gracePeriodStart = null;
+          const remSec = Math.floor((nextTimestamp - now) / 1000);
+          if (remSec > 300) notified5MinIds.delete(boss.id);
+          if (remSec > 120) notified2MinIds.delete(boss.id);
+          if (remSec > 0) notifiedSpawnIds.delete(boss.id);
+          changed = true;
+        }
+      });
+      if (changed) { saveBossData(); renderList(); syncToCloud(); }
+    }
+
+    function formatHMS(totalSeconds) {
+      if (totalSeconds <= 0) return "SPAWN!";
+      const h = String(Math.floor(totalSeconds / 3600)).padStart(2, "0");
+      const m = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, "0");
+      const s = String(totalSeconds % 60).padStart(2, "0");
+      return `${h}:${m}:${s}`;
+    }
+
+    function triggerAvatarUpload(bossId) {
+      uploadingAvatarBossId = bossId;
+      const input = document.getElementById("avatarUploadInput");
+      if (input) { input.value = ""; input.click(); }
+    }
+
+    function handleAvatarFileChange(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file || !uploadingAvatarBossId) return;
+      const targetId = uploadingAvatarBossId;
+      const reader = new FileReader();
+      reader.onload = function(loadEvent) {
+        const img = new Image();
+        img.onload = function() {
+          const canvas = document.createElement("canvas");
+          const size = 160;
+          canvas.width = size; canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          customAvatars[targetId] = canvas.toDataURL("image/jpeg", 0.82);
+          saveCustomAvatars(); renderList();
+        };
+        img.src = loadEvent.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // Render Kartu Boss
+    function renderList() {
+      const now = Date.now();
+      const container = document.getElementById("bossList");
+      const GRACE_PERIOD_MS = 5 * 60 * 1000; // 5 menit = 300 detik
+
+      let minCriticalSec = Infinity;
+      bosses.forEach(b => {
+        const sec = Math.max(0, Math.floor((b.targetTimestamp - now) / 1000));
+        if (sec > 0 && sec <= 10 && sec < minCriticalSec) minCriticalSec = sec;
+      });
+
+      if (minCriticalSec <= 10) {
+        const currentEpochSec = Math.floor(now / 1000);
+        if (lastCountdownAlarmSec !== currentEpochSec) {
+          lastCountdownAlarmSec = currentEpochSec;
+          playCountdownBeep(minCriticalSec);
+        }
+      } else {
+        lastCountdownAlarmSec = null;
+      }
+
+      const filteredAndSorted = bosses
+        .filter(b => currentFilter === "ALL" || b.type === currentFilter)
+        .sort((a, b) => a.targetTimestamp - b.targetTimestamp);
+
+      container.innerHTML = filteredAndSorted.map(boss => {
+        const remSec = Math.max(0, Math.floor((boss.targetTimestamp - now) / 1000));
+        const isMVP = boss.type === "MVP";
+        const respawnHours = isMVP ? 4 : 3;
+        const respawnMs = respawnHours * 3600 * 1000;
+
+        // Grace period logic
+        let isInGracePeriod = false;
+        let graceRemSec = 0;
+        let displayTime = "";
+        let timerTextClass = "text-lg sm:text-xl font-extrabold tabular-nums tracking-tight cursor-pointer px-2.5 py-1 rounded-xl transition hover:bg-slate-800 ";
+        let cardClass = "flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition ";
+
+        if (remSec === 0) {
+          if (!boss.gracePeriodStart) {
+            boss.gracePeriodStart = now;
+            saveBossData();
+          }
+          const graceElapsed = now - boss.gracePeriodStart;
+          if (graceElapsed >= GRACE_PERIOD_MS) {
+            boss.targetTimestamp = now + respawnMs;
+            boss.count = (boss.count || 0) + 1;
+            boss.gracePeriodStart = null;
+            notified5MinIds.delete(boss.id);
+            notified2MinIds.delete(boss.id);
+            notifiedSpawnIds.delete(boss.id);
+            saveBossData();
+            syncToCloud();
+          } else {
+            isInGracePeriod = true;
+            graceRemSec = Math.ceil((GRACE_PERIOD_MS - graceElapsed) / 1000);
+            const gm = String(Math.floor(graceRemSec / 60)).padStart(2, "0");
+            const gs = String(graceRemSec % 60).padStart(2, "0");
+            displayTime = `-${gm}:${gs}`;
+            timerTextClass += "text-emerald-400";
+            cardClass += "bg-emerald-950/40 border-emerald-500 spawn-active";
+          }
+        } else {
+          boss.gracePeriodStart = null;
+          if (remSec <= 10) {
+            displayTime = formatHMS(remSec);
+            timerTextClass += "text-rose-400";
+            cardClass += "bg-rose-950/40 border-rose-500 countdown-critical";
+          } else if (remSec <= 120) {
+            displayTime = formatHMS(remSec);
+            timerTextClass += "text-amber-300";
+            cardClass += "bg-amber-950/35 border-amber-400";
+          } else if (remSec <= 300) {
+            displayTime = formatHMS(remSec);
+            timerTextClass += "text-amber-300";
+            cardClass += "bg-amber-950/20 border-amber-500/50";
+          } else {
+            displayTime = formatHMS(remSec);
+            timerTextClass += "text-white";
+            cardClass += "bg-slate-900/85 border-slate-800 hover:border-slate-700";
+          }
+        }
+
+        // Notification triggers
+        if (remSec > 120 && remSec <= 300 && !notified5MinIds.has(boss.id)) {
+          notified5MinIds.add(boss.id); playMilestoneAlarm(5);
+        }
+        if (remSec > 10 && remSec <= 120 && !notified2MinIds.has(boss.id)) {
+          notified2MinIds.add(boss.id); playMilestoneAlarm(2);
+        }
+        if (remSec === 0 && !notifiedSpawnIds.has(boss.id)) {
+          notifiedSpawnIds.add(boss.id); playChime();
+        }
+
+        const elemStyle = ELEMENT_STYLES[boss.element] || ELEMENT_STYLES.Neutral;
+        const typeBadgeClass = isMVP
+          ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+          : "bg-sky-500/20 text-sky-300 border-sky-500/40";
+
+        const avatarContent = customAvatars[boss.id]
+          ? `<img src="${customAvatars[boss.id]}" alt="${boss.name}" class="w-full h-full object-cover" />`
+          : getBossIllustrationSVG(boss.id);
+
+        const count = boss.count || 0;
+        const countDisplay = count > 0 ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">Count: ${count}</span>` : "";
+        const countButton = count > 0 ? `<button type="button" onclick="resetCount('${boss.id}')" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40 hover:bg-purple-500 hover:text-white active:scale-95 transition" title="Reset hitungan kill">Reset Count</button>` : "";
+
+        return `
+          <article class="${cardClass}">
+            <div class="flex items-start sm:items-center gap-3 min-w-0">
+              <button type="button" onclick="triggerAvatarUpload('${boss.id}')" class="relative shrink-0 w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-xl overflow-hidden border-2 ${isMVP ? 'border-amber-500/50' : 'border-sky-500/50'} shadow-md group focus:outline-none" title="Klik untuk ganti foto ${boss.name}">
+                ${avatarContent}
+                <span class="absolute top-0 left-0 px-1.5 py-0.5 text-[10px] font-extrabold bg-slate-950/85 text-amber-200 rounded-br-lg">Lv.${boss.level}</span>
+              </button>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-[10px] font-extrabold tracking-wider px-2 py-0.5 rounded-md border ${typeBadgeClass}">${boss.type}</span>
+                  <h2 class="text-base font-extrabold text-white truncate">${boss.name}</h2>
+                  ${countDisplay}
+                  ${countButton}
+                </div>
+                <div class="flex items-center gap-1.5 flex-wrap mt-1.5">
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700/80">${boss.race}</span>
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${elemStyle.bg}"><span>${elemStyle.icon}</span><span>${boss.element}</span></span>
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-slate-800 text-slate-200 border border-slate-700/80">Size: ${boss.size}</span>
+                </div>
+                <div class="flex items-center gap-1 mt-1.5 text-xs text-slate-400"><span>📍</span><span class="font-medium text-slate-300 truncate">${boss.map}</span></div>
+              </div>
+            </div>
+            <div class="flex flex-col items-stretch sm:items-end gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-slate-800/80 shrink-0">
+              <div class="flex items-center justify-between sm:justify-end gap-2.5">
+                <button type="button" onclick="openEditModal('${boss.id}')" class="${timerTextClass}" title="Klik untuk edit sisa waktu manual">${displayTime}</button>
+                <button type="button" onclick="markBossDead('${boss.id}')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500 hover:text-white active:scale-95 transition" title="Reset timer respawn ${respawnHours} jam (${isMVP ? '04:00:00' : '03:00:00'})${isInGracePeriod ? ' - Tidak menambah count' : ''}">Mati</button>
+              </div>
+              <div class="grid grid-cols-4 gap-1">
+                <button type="button" onclick="adjustBossTimer('${boss.id}', -60)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-amber-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Kurangi 1 menit">-1m</button>
+                <button type="button" onclick="adjustBossTimer('${boss.id}', -10)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-amber-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Kurangi 10 detik">-10s</button>
+                <button type="button" onclick="adjustBossTimer('${boss.id}', 10)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-sky-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Tambah 10 detik">+10s</button>
+                <button type="button" onclick="adjustBossTimer('${boss.id}', 60)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-sky-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Tambah 1 menit">+1m</button>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    // Inisialisasi
+    (async () => {
+      await loadBossData();
+      updateSoundButtonUI();
+      loadPushState();
+      // renderList() sudah dipanggil di initialCloudLoad (sukses/gagal)
+      setInterval(renderList, 1000);
+    })();
+  </script>
+</body>
+</html>
