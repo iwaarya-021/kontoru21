@@ -235,11 +235,12 @@ async function sendPushToSubscriptions(cloudKey, notification) {
       failed++;
       // Remove invalid/expired subscriptions (410 Gone, 404 Not Found)
       if (e.statusCode === 410 || e.statusCode === 404) {
-        console.log('[Push] Removing expired subscription');
+        console.log(`[Push] Removing expired subscription (${e.statusCode})`);
         expiredEndpoints.add(sub.endpoint);
         removedAny = true;
       } else {
-        console.error('[Push] Send failed:', e.message);
+        const bodySnippet = e.body ? ` | body: ${String(e.body).slice(0, 200)}` : '';
+        console.error(`[Push] Send failed (status ${e.statusCode ?? 'unknown'}): ${e.message}${bodySnippet}`);
       }
     }
   }
