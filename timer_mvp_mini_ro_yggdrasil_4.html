@@ -29,23 +29,19 @@
       0%, 100% { opacity: 1; }
       50% { opacity: 0.4; }
     }
-    .spawn-active {
-      animation: pulse-border 2s infinite;
+    @keyframes spin {
+      to { transform: rotate(360deg); }
     }
-    .countdown-critical {
-      animation: countdown-alert 0.85s infinite;
-    }
+    .spawn-active { animation: pulse-border 2s infinite; }
+    .countdown-critical { animation: countdown-alert 0.85s infinite; }
     .sync-syncing { animation: sync-pulse 1s infinite; }
-    .storage-badge, .sync-badge {
+    .animate-spin { animation: spin 1s linear infinite; }
+    .sync-badge, .push-badge {
       font-size: 10px;
       padding: 2px 6px;
       border-radius: 4px;
       font-weight: 600;
     }
-    .storage-local { background: #065f46; color: #a7f3d0; border: 1px solid #10b981; }
-    .storage-session { background: #7c2d12; color: #fed7aa; border: 1px solid #f97316; }
-    .storage-indexeddb { background: #1e3a8a; color: #bfdbfe; border: 1px solid #3b82f6; }
-    .storage-memory { background: #451a03; color: #fde68a; border: 1px solid #d97706; }
     .sync-connected { background: #065f46; color: #a7f3d0; border: 1px solid #10b981; }
     .sync-offline { background: #7c2d12; color: #fed7aa; border: 1px solid #f97316; }
     .sync-error { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; }
@@ -53,229 +49,239 @@
     .push-enabled { background: #065f46; color: #a7f3d0; border: 1px solid #10b981; }
     .push-disabled { background: #7c2d12; color: #fed7aa; border: 1px solid #f97316; }
     .push-pending { background: #1e3a8a; color: #bfdbfe; border: 1px solid #3b82f6; }
+    /* Offline screen */
+    .offline-screen {
+      position: fixed; inset: 0; z-index: 100;
+      background: #0b1120;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 2rem; text-align: center;
+    }
+    .offline-screen.hidden { display: none; }
+    .offline-icon { font-size: 4rem; margin-bottom: 1rem; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+    .offline-title { font-size: 1.5rem; font-weight: 800; color: #f43f5e; margin-bottom: 0.5rem; }
+    .offline-desc { color: #94a3b8; max-width: 28rem; margin-bottom: 1.5rem; }
+    .offline-retry { padding: 0.75rem 2rem; background: #2563eb; color: white; font-weight: 600; border-radius: 0.75rem; border: none; cursor: pointer; }
+    .offline-retry:hover { background: #1d4ed8; }
   </style>
 </head>
 <body class="min-h-screen antialiased selection:bg-amber-500/30 selection:text-amber-200">
-  <!-- Kontainer Utama -->
-  <div class="max-w-3xl mx-auto px-3.5 sm:px-6 py-5 sm:py-8">
 
-    <!-- Header Sederhana -->
-    <header class="flex items-center justify-between gap-3 mb-5 flex-wrap">
-      <div>
-        <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white">
-          RO Yggdrasil — MVP & Mini Timer
-        </h1>
-        <p class="text-xs text-slate-400 mt-0.5">
-          Respawn: <span class="text-amber-400 font-semibold">MVP 4 Jam</span> • <span class="text-sky-400 font-semibold">Mini 3 Jam</span>
-        </p>
-        <div class="flex items-center gap-2 mt-1.5 flex-wrap">
-          <span id="storageBadge" class="storage-badge storage-memory">Memory</span>
-          <span id="syncBadge" class="sync-badge sync-pending">Cloud: Menunggu</span>
-          <span id="pushBadge" class="storage-badge push-disabled">Push: Off</span>
-        </div>
-      </div>
-
-      <!-- Tombol Export/Import, Sync Cloud, Push Notif & Sound Toggle -->
-      <div class="flex items-center gap-2 flex-wrap">
-        <button
-          type="button"
-          onclick="exportBackup()"
-          class="px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-sky-500/15 text-sky-300 border-sky-500/30 hover:bg-sky-500/25"
-          title="Export backup JSON (timer + avatar)"
-        >
-          📤 Export
-        </button>
-        <label class="px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25 cursor-pointer"
-          title="Import backup JSON (timer + avatar)"
-        >
-          📥 Import
-          <input type="file" accept=".json" class="hidden" onchange="importBackup(event)" />
-        </label>
-
-        <button
-          id="syncCloudBtn"
-          type="button"
-          onclick="syncToCloud()"
-          class="px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25"
-          title="Sinkronisasi manual ke Google Sheets"
-        >
-          ☁️ Sync Cloud
-        </button>
-
-        <!-- Tombol Push Notifikasi -->
-        <button
-          id="pushNotifBtn"
-          type="button"
-          onclick="togglePushNotifications()"
-          class="px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-violet-500/15 text-violet-300 border-violet-500/30 hover:bg-violet-500/25"
-          title="Aktifkan/Matikan Push Notifikasi (HP & Desktop)"
-        >
-          📲 Push Notif
-        </button>
-
-        <!-- Tombol Toggle Suara Alarm -->
-        <button
-          id="soundToggleBtn"
-          type="button"
-          onclick="toggleSound()"
-          class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-slate-800/90 border-slate-700 text-emerald-400 hover:bg-slate-800"
-          title="Aktifkan/Matikan Suara Notifikasi"
-        >
-          <span id="soundIcon">🔔</span>
-          <span id="soundLabel">Suara ON</span>
-        </button>
-      </div>
-    </header>
-
-    <!-- Tab Filter Kategori -->
-    <nav class="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-slate-900/90 border border-slate-800 mb-3">
-      <button
-        type="button"
-        data-filter="ALL"
-        onclick="setFilter('ALL')"
-        class="filter-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition bg-slate-700 text-white shadow-sm"
-      >
-        Semua (12)
-      </button>
-      <button
-        type="button"
-        data-filter="MVP"
-        onclick="setFilter('MVP')"
-        class="filter-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition text-slate-400 hover:text-white"
-      >
-        MVP (6)
-      </button>
-      <button
-        type="button"
-        data-filter="MINI"
-        onclick="setFilter('MINI')"
-        class="filter-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition text-slate-400 hover:text-white"
-      >
-        Mini (6)
-      </button>
-    </nav>
-
-    <!-- Bar Penyesuaian Waktu Massal (Semua Timer Aktif) -->
-    <section class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-900/85 border border-slate-800 mb-4">
-      <span class="text-xs font-semibold text-slate-300">Geser Semua Timer:</span>
-      <div class="flex items-center gap-1.5">
-        <button
-          type="button"
-          onclick="adjustAllTimers(-60)"
-          class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95 transition"
-          title="Kurangi 1 menit pada semua timer aktif"
-        >
-          -1m
-        </button>
-        <button
-          type="button"
-          onclick="adjustAllTimers(-10)"
-          class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95 transition"
-          title="Kurangi 10 detik pada semua timer aktif"
-        >
-          -10s
-        </button>
-        <button
-          type="button"
-          onclick="adjustAllTimers(10)"
-          class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 active:scale-95 transition"
-          title="Tambah 10 detik pada semua timer aktif"
-        >
-          +10s
-        </button>
-        <button
-          type="button"
-          onclick="adjustAllTimers(60)"
-          class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 active:scale-95 transition"
-          title="Tambah 1 menit pada semua timer aktif"
-        >
-          +1m
-        </button>
-      </div>
-    </section>
-
-    <!-- Daftar Kartu Timer Boss -->
-    <main id="bossList" class="space-y-3"></main>
-
-    <!-- Input File Tersembunyi untuk Upload Potret Kustom per Boss -->
-    <input
-      id="avatarUploadInput"
-      type="file"
-      accept="image/*"
-      class="hidden"
-      onchange="handleAvatarFileChange(event)"
-    />
-
-    <!-- Catatan Singkat Penggunaan -->
-    <footer class="mt-6 text-center text-[11px] text-slate-500 space-y-1">
-      <p>Ketuk angka waktu untuk edit manual • Klik <strong class="text-slate-400">Mati</strong> untuk reset timer respawn otomatis.</p>
-      <p>Ketuk foto monster jika ingin mengganti dengan gambar/screenshot kustom.</p>
-      <p class="text-slate-600">💡 Gunakan Export/Import untuk backup manual. Data otomatis sync ke Google Sheets.</p>
-      <p class="text-violet-400">📲 Aktifkan Push Notif untuk notifikasi spawn di HP (meski tab tertutup/layar mati).</p>
-    </footer>
+  <!-- Offline Blocker Screen -->
+  <div id="offlineScreen" class="offline-screen">
+    <div class="offline-icon">📡</div>
+    <h1 class="offline-title">Tidak Ada Koneksi Internet</h1>
+    <p id="offlineDesc" class="offline-desc">Aplikasi ini memerlukan koneksi internet untuk mengakses data timer dari cloud (Google Apps Script). Silakan hubungkan ke internet dan coba lagi.</p>
+    <button id="offlineRetryBtn" class="offline-retry" onclick="checkOnlineAndRetry()">Coba Lagi</button>
   </div>
 
-  <!-- Modal Edit Waktu Manual -->
-  <div
-    id="editModal"
-    class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4"
-    onclick="if(event.target === this) closeEditModal()"
-  >
-    <div class="w-full max-w-xs rounded-2xl bg-slate-900 border border-slate-700 p-5 shadow-2xl">
-      <div class="flex items-center justify-between mb-1">
-        <h2 id="modalBossName" class="text-base font-bold text-white">Edit Waktu</h2>
-        <span id="modalBossBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-md">MVP</span>
-      </div>
-      <p class="text-xs text-slate-400 mb-4">Masukkan sisa waktu dari dalam game:</p>
+  <!-- Main App Container (hidden until online) -->
+  <div id="appContainer" class="hidden">
+    <!-- Kontainer Utama -->
+    <div class="max-w-3xl mx-auto px-3.5 sm:px-6 py-5 sm:py-8">
 
-      <div class="grid grid-cols-3 gap-2.5 mb-5">
+      <!-- Header Sederhana -->
+      <header class="flex items-center justify-between gap-3 mb-5 flex-wrap">
         <div>
-          <label for="inputHours" class="block text-[11px] font-medium text-slate-400 mb-1 text-center">Jam</label>
-          <input
-            id="inputHours"
-            type="number"
-            min="0"
-            max="23"
-            class="w-full rounded-xl bg-slate-800 border border-slate-700 py-2.5 text-center text-base font-bold text-white tabular-nums focus:outline-none focus:border-amber-400"
-          />
+          <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white">
+            RO Yggdrasil — MVP & Mini Timer
+          </h1>
+          <p class="text-xs text-slate-400 mt-0.5">
+            Respawn: <span class="text-amber-400 font-semibold">MVP 4 Jam</span> • <span class="text-sky-400 font-semibold">Mini 3 Jam</span>
+          </p>
+          <div class="flex items-center gap-2 mt-1.5 flex-wrap">
+            <span id="syncBadge" class="sync-badge sync-pending">Cloud: Menghubungkan...</span>
+            <span id="pushBadge" class="push-badge push-disabled">Push: Off</span>
+          </div>
         </div>
-        <div>
-          <label for="inputMinutes" class="block text-[11px] font-medium text-slate-400 mb-1 text-center">Menit</label>
-          <input
-            id="inputMinutes"
-            type="number"
-            min="0"
-            max="59"
-            class="w-full rounded-xl bg-slate-800 border border-slate-700 py-2.5 text-center text-base font-bold text-white tabular-nums focus:outline-none focus:border-amber-400"
-          />
-        </div>
-        <div>
-          <label for="inputSeconds" class="block text-[11px] font-medium text-slate-400 mb-1 text-center">Detik</label>
-          <input
-            id="inputSeconds"
-            type="number"
-            min="0"
-            max="59"
-            class="w-full rounded-xl bg-slate-800 border border-slate-700 py-2.5 text-center text-base font-bold text-white tabular-nums focus:outline-none focus:border-amber-400"
-          />
-        </div>
-      </div>
 
-      <div class="grid grid-cols-2 gap-2.5">
+        <!-- Tombol Sync Cloud, Push Notif & Sound Toggle -->
+        <div class="flex items-center gap-2 flex-wrap">
+          <button
+            id="syncCloudBtn"
+            type="button"
+            onclick="syncToCloud()"
+            class="px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25"
+            title="Sinkronisasi manual ke Google Sheets"
+          >
+            ☁️ Sync Cloud
+          </button>
+
+          <!-- Tombol Push Notifikasi -->
+          <button
+            id="pushNotifBtn"
+            type="button"
+            onclick="togglePushNotifications()"
+            class="px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-violet-500/15 text-violet-300 border-violet-500/30 hover:bg-violet-500/25"
+            title="Aktifkan/Matikan Push Notifikasi (HP & Desktop)"
+          >
+            📲 Push Notif
+          </button>
+
+          <!-- Tombol Toggle Suara Alarm -->
+          <button
+            id="soundToggleBtn"
+            type="button"
+            onclick="toggleSound()"
+            class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition active:scale-95 bg-slate-800/90 border-slate-700 text-emerald-400 hover:bg-slate-800"
+            title="Aktifkan/Matikan Suara Notifikasi"
+          >
+            <span id="soundIcon">🔔</span>
+            <span id="soundLabel">Suara ON</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Tab Filter Kategori -->
+      <nav class="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-slate-900/90 border border-slate-800 mb-3">
         <button
           type="button"
-          onclick="closeEditModal()"
-          class="py-2.5 px-3 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 transition"
+          data-filter="ALL"
+          onclick="setFilter('ALL')"
+          class="filter-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition bg-slate-700 text-white shadow-sm"
         >
-          Batal
+          Semua (12)
         </button>
         <button
           type="button"
-          onclick="saveManualTime()"
-          class="py-2.5 px-3 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition"
+          data-filter="MVP"
+          onclick="setFilter('MVP')"
+          class="filter-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition text-slate-400 hover:text-white"
         >
-          Simpan
+          MVP (6)
         </button>
+        <button
+          type="button"
+          data-filter="MINI"
+          onclick="setFilter('MINI')"
+          class="filter-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition text-slate-400 hover:text-white"
+        >
+          Mini (6)
+        </button>
+      </nav>
+
+      <!-- Bar Penyesuaian Waktu Massal (Semua Timer Aktif) -->
+      <section class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-900/85 border border-slate-800 mb-4">
+        <span class="text-xs font-semibold text-slate-300">Geser Semua Timer:</span>
+        <div class="flex items-center gap-1.5">
+          <button
+            type="button"
+            onclick="adjustAllTimers(-60)"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95 transition"
+            title="Kurangi 1 menit pada semua timer aktif"
+          >
+            -1m
+          </button>
+          <button
+            type="button"
+            onclick="adjustAllTimers(-10)"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95 transition"
+            title="Kurangi 10 detik pada semua timer aktif"
+          >
+            -10s
+          </button>
+          <button
+            type="button"
+            onclick="adjustAllTimers(10)"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 active:scale-95 transition"
+            title="Tambah 10 detik pada semua timer aktif"
+          >
+            +10s
+          </button>
+          <button
+            type="button"
+            onclick="adjustAllTimers(60)"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 active:scale-95 transition"
+            title="Tambah 1 menit pada semua timer aktif"
+          >
+            +1m
+          </button>
+        </div>
+      </section>
+
+      <!-- Daftar Kartu Timer Boss -->
+      <main id="bossList" class="space-y-3"></main>
+
+      <!-- Input File Tersembunyi untuk Upload Potret Kustom per Boss -->
+      <input
+        id="avatarUploadInput"
+        type="file"
+        accept="image/*"
+        class="hidden"
+        onchange="handleAvatarFileChange(event)"
+      />
+
+      <!-- Catatan Singkat Penggunaan -->
+      <footer class="mt-6 text-center text-[11px] text-slate-500 space-y-1">
+        <p>Ketuk angka waktu untuk edit manual • Klik <strong class="text-slate-400">Mati</strong> untuk reset timer respawn otomatis.</p>
+        <p>Ketuk foto monster untuk ganti potret sementara (reset saat halaman dimuat ulang).</p>
+        <p class="text-violet-400">📲 Aktifkan Push Notif untuk notifikasi spawn di HP (meski tab tertutup/layar mati).</p>
+        <p class="text-sky-400">☁️ Online-Only • Storage Cloud (Google Apps Script) • Timer tetap berjalan otomatis saat web ditutup.</p>
+      </footer>
+    </div>
+
+    <!-- Modal Edit Waktu Manual -->
+    <div
+      id="editModal"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4"
+      onclick="if(event.target === this) closeEditModal()"
+    >
+      <div class="w-full max-w-xs rounded-2xl bg-slate-900 border border-slate-700 p-5 shadow-2xl">
+        <div class="flex items-center justify-between mb-1">
+          <h2 id="modalBossName" class="text-base font-bold text-white">Edit Waktu</h2>
+          <span id="modalBossBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-md">MVP</span>
+        </div>
+        <p class="text-xs text-slate-400 mb-4">Masukkan sisa waktu dari dalam game:</p>
+
+        <div class="grid grid-cols-3 gap-2.5 mb-5">
+          <div>
+            <label for="inputHours" class="block text-[11px] font-medium text-slate-400 mb-1 text-center">Jam</label>
+            <input
+              id="inputHours"
+              type="number"
+              min="0"
+              max="23"
+              class="w-full rounded-xl bg-slate-800 border border-slate-700 py-2.5 text-center text-base font-bold text-white tabular-nums focus:outline-none focus:border-amber-400"
+            />
+          </div>
+          <div>
+            <label for="inputMinutes" class="block text-[11px] font-medium text-slate-400 mb-1 text-center">Menit</label>
+            <input
+              id="inputMinutes"
+              type="number"
+              min="0"
+              max="59"
+              class="w-full rounded-xl bg-slate-800 border border-slate-700 py-2.5 text-center text-base font-bold text-white tabular-nums focus:outline-none focus:border-amber-400"
+            />
+          </div>
+          <div>
+            <label for="inputSeconds" class="block text-[11px] font-medium text-slate-400 mb-1 text-center">Detik</label>
+            <input
+              id="inputSeconds"
+              type="number"
+              min="0"
+              max="59"
+              class="w-full rounded-xl bg-slate-800 border border-slate-700 py-2.5 text-center text-base font-bold text-white tabular-nums focus:outline-none focus:border-amber-400"
+            />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onclick="closeEditModal()"
+            class="py-2.5 px-3 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 transition"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            onclick="saveManualTime()"
+            class="py-2.5 px-3 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition"
+          >
+            Simpan
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -285,30 +291,41 @@
     const CLOUD_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbw78sQ4pjtDRl-Wk2H3rLgOHcwm_ckumgmuEaVr-w_AbJcaVY7RBeemdTydeoWDnZ3T/exec";
     const CLOUD_KEY = "roy_yggdrasil_ch1";
     let cloudSyncEnabled = true;
-    let lastSyncTime = null;
+    let lastCloudUpdatedAt = 0;
     let isSyncing = false;
     let pendingSync = false;
+    let cloudPushTimer = null;
+    let renderIntervalId = null;
+    let metricsIntervalId = null;
+    let isOnlineReady = false;
+    // Metrik sinkronisasi
+    window.lastSyncedAt = null;
+    window.lastFetchDuration = null;
+    window.lastPushDuration = null;
+
+    // ========== AUTO-SYNC PULL ==========
+    let lastAutoSyncAt = 0;
+    let lastLocalChangeAt = 0;
+    let isTabVisible = !document.hidden;
+    let autoSyncPollTimer = null;
+    const AUTO_SYNC_COOLDOWN_MS = 10000;
+    const LOCAL_CHANGE_GUARD_MS = 4000;
+    const AUTO_SYNC_POLL_INTERVAL_MS = 45000;
+    const CLOUD_PUSH_DEBOUNCE_MS = 350;
 
     // ========== KONFIGURASI PUSH NOTIFIKASI (Railway) ==========
-    // ⚠️ GANTI NILAI INI SETELAH DEPLOY KE RAILWAY:
-    // 1. PUSH_VAPID_PUBLIC_KEY  →  Public Key dari `npx web-push generate-vapid-keys` (harus sama dengan Railway env)
-    // 2. PUSH_SERVER_URL         →  URL HTTPS Railway (sudah di-set di bawah)
-    const PUSH_VAPID_PUBLIC_KEY = "YOUR_VAPID_PUBLIC_KEY_HERE"; // ← ISI DENGAN PUBLIC KEY DARI RAILWAY
-    const PUSH_SERVER_URL = "https://kontoru21-production.up.railway.app"; // ← RAILWAY PRODUCTION URL
+    const PUSH_VAPID_PUBLIC_KEY = "BAswVhVN0qZvM7xCyhn4nunzatLxWHyabydfStmdArMBkzdM7Aiv6Wd2UzB7YYEhEdQwn0DRCHhQ_rQEmms97xo";
+    const PUSH_SERVER_URL = "https://kontoru21-production.up.railway.app";
     let pushEnabled = false;
     let pushSubscription = null;
     let swRegistration = null;
+    let lastScheduleHash = "";
 
-    // ========== KONFIGURASI LOKAL ==========
-    const STORAGE_KEY = "roy_boss_timer_dex_v3";
-    const AVATAR_STORAGE_KEY = "roy_boss_custom_avatars_v1";
-    const IDB_DB_NAME = "roy_boss_timer_db";
-    const IDB_STORE_NAME = "timer_data";
+    // ========== KONSTANTA ==========
+    const GRACE_PERIOD_MS = 5 * 60 * 1000; // 5 menit grace window setelah spawn
+    const APP_BASE_URL = window.location.href.split('?')[0].split('#')[0];
 
-    // Waktu referensi saat screenshot timer terbaru diambil (Rabu, 16 Des 2026 pukul 01:23:00 GMT+8)
-    const SNAPSHOT_TIME_MS = new Date("2026-12-16T01:23:00+08:00").getTime();
-
-    // Database lengkap 6 MVP (Respawn 4 Jam) & 6 Mini (Respawn 3 Jam) sesuai 4 screenshot terbaru
+    // Database lengkap 6 MVP (Respawn 4 Jam) & 6 Mini (Respawn 3 Jam)
     const INITIAL_BOSSES = [
       // MVP (4 Jam = 14.400 detik)
       { id: "eddga", name: "Eddga", type: "MVP", level: 25, race: "Brute", element: "Fire", size: "L", map: "Payon East Forest", initialSec: 2 * 3600 + 27 * 60 + 23 },
@@ -327,7 +344,7 @@
       { id: "mastering", name: "Mastering", type: "MINI", level: 25, race: "Plant", element: "Water", size: "M", map: "Labyrinth Forest", initialSec: 1 * 3600 + 21 * 60 + 40 }
     ];
 
-    // Gaya warna & ikon elemen sesuai tampilan Monster Book dalam game
+    // Gaya warna & ikon elemen
     const ELEMENT_STYLES = {
       Fire:    { bg: "bg-rose-500/20 text-rose-300 border-rose-500/40", icon: "🔥" },
       Neutral: { bg: "bg-slate-600/35 text-slate-200 border-slate-500/40", icon: "⚪" },
@@ -358,8 +375,9 @@
       }
     }
 
+    // State
     let bosses = [];
-    let customAvatars = {};
+    let customAvatars = {}; // In-memory only (no persistence)
     let currentFilter = "ALL";
     let soundEnabled = true;
     let editingBossId = null;
@@ -370,168 +388,488 @@
     const notified2MinIds = new Set();
     const notifiedSpawnIds = new Set();
 
-    // ========== LAYARAN PENYIMPANAN MULTI-TIER ==========
-    let storageMode = "memory"; // "localStorage" | "sessionStorage" | "indexedDB" | "memory"
-    let idbReady = false;
+    // ========== ONLINE-ONLY CHECK & SCREEN ==========
+    function showOfflineScreen(message) {
+      isOnlineReady = false;
+      stopAutoSyncPolling();
+      const desc = document.getElementById('offlineDesc');
+      if (desc && message) desc.textContent = message;
+      document.getElementById('offlineScreen').classList.remove('hidden');
+      document.getElementById('appContainer').classList.add('hidden');
+    }
 
-    // Deteksi storage yang tersedia
-    function detectStorage() {
-      // 1. Coba localStorage
+    function hideOfflineScreen() {
+      document.getElementById('offlineScreen').classList.add('hidden');
+      document.getElementById('appContainer').classList.remove('hidden');
+    }
+
+    function setOfflineRetryBusy(busy) {
+      const btn = document.getElementById('offlineRetryBtn');
+      if (!btn) return;
+      btn.disabled = busy;
+      btn.textContent = busy ? 'Menghubungkan...' : 'Coba Lagi';
+      btn.classList.toggle('opacity-60', busy);
+    }
+
+    async function checkOnlineAndRetry() {
+      if (setOfflineRetryBusy._running) return;
+      setOfflineRetryBusy._running = true;
+      setOfflineRetryBusy(true);
       try {
-        localStorage.setItem("__test__", "x");
-        localStorage.removeItem("__test__");
-        storageMode = "localStorage";
-        return;
-      } catch (e) {}
-
-      // 2. Coba sessionStorage
-      try {
-        sessionStorage.setItem("__test__", "x");
-        sessionStorage.removeItem("__test__");
-        storageMode = "sessionStorage";
-        return;
-      } catch (e) {}
-
-      // 3. Coba IndexedDB
-      if (window.indexedDB) {
-        storageMode = "indexedDB";
-        initIndexedDB();
-        return;
-      }
-
-      // 4. Fallback: memory only
-      storageMode = "memory";
-    }
-
-    function initIndexedDB() {
-      const request = indexedDB.open(IDB_DB_NAME, 1);
-      request.onupgradeneeded = (e) => {
-        const db = e.target.result;
-        if (!db.objectStoreNames.contains(IDB_STORE_NAME)) {
-          db.createObjectStore(IDB_STORE_NAME);
-        }
-      };
-      request.onsuccess = (e) => {
-        idbReady = true;
-        loadFromIndexedDB();
-      };
-      request.onerror = () => {
-        storageMode = "memory";
-        updateStorageBadge();
-      };
-    }
-
-    function idbGet(key) {
-      return new Promise((resolve, reject) => {
-        if (!idbReady) return reject("IDB not ready");
-        const db = indexedDB.open(IDB_DB_NAME, 1).result;
-        if (!db) return reject("No DB");
-        const tx = db.transaction(IDB_STORE_NAME, "readonly");
-        const store = tx.objectStore(IDB_STORE_NAME);
-        const req = store.get(key);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-    }
-
-    function idbSet(key, value) {
-      return new Promise((resolve, reject) => {
-        if (!idbReady) return reject("IDB not ready");
-        const db = indexedDB.open(IDB_DB_NAME, 1).result;
-        if (!db) return reject("No DB");
-        const tx = db.transaction(IDB_STORE_NAME, "readwrite");
-        const store = tx.objectStore(IDB_STORE_NAME);
-        const req = store.put(value, key);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      });
-    }
-
-    async function loadFromIndexedDB() {
-      try {
-        const [timerData, avatarData] = await Promise.all([
-          idbGet(STORAGE_KEY),
-          idbGet(AVATAR_STORAGE_KEY)
-        ]);
-        if (timerData) applyLoadedData(timerData);
-        if (avatarData) customAvatars = avatarData;
-        updateStorageBadge();
-        renderList();
-      } catch (e) {
-        storageMode = "memory";
-        updateStorageBadge();
-        renderList();
-      }
-    }
-
-    // Generic load/save
-    function loadFromStorage(key) {
-      try {
-        if (storageMode === "localStorage") return localStorage.getItem(key);
-        if (storageMode === "sessionStorage") return sessionStorage.getItem(key);
-      } catch (e) {}
-      return null;
-    }
-
-    function saveToStorage(key, value) {
-      try {
-        if (storageMode === "localStorage") { localStorage.setItem(key, value); return; }
-        if (storageMode === "sessionStorage") { sessionStorage.setItem(key, value); return; }
-        if (storageMode === "indexedDB" && idbReady) { idbSet(key, value); return; }
-      } catch (e) {}
-    }
-
-    function removeFromStorage(key) {
-      try {
-        if (storageMode === "localStorage") { localStorage.removeItem(key); return; }
-        if (storageMode === "sessionStorage") { sessionStorage.removeItem(key); return; }
-        if (storageMode === "indexedDB" && idbReady) {
-          const db = indexedDB.open(IDB_DB_NAME, 1).result;
-          if (db) {
-            const tx = db.transaction(IDB_STORE_NAME, "readwrite");
-            tx.objectStore(IDB_STORE_NAME).delete(key);
-          }
+        if (!navigator.onLine) {
+          showOfflineScreen('Tidak ada koneksi internet. Hubungkan perangkat Anda lalu coba lagi.');
           return;
         }
-      } catch (e) {}
+        const ok = await initialCloudLoad();
+        if (ok) {
+          isOnlineReady = true;
+          hideOfflineScreen();
+          startRenderLoop();
+          startAutoSyncPolling();
+          updateSoundButtonUI();
+          await restorePushState();
+        } else {
+          showOfflineScreen('Tidak dapat terhubung ke server Cloud (Google Apps Script). Pastikan koneksi internet aktif lalu coba lagi.');
+        }
+      } finally {
+        setOfflineRetryBusy(false);
+        setOfflineRetryBusy._running = false;
+      }
     }
 
-    function updateStorageBadge() {
-      const badge = document.getElementById("storageBadge");
-      if (!badge) return;
-      badge.textContent = storageMode === "localStorage" ? "LocalStorage" :
-                          storageMode === "sessionStorage" ? "SessionStorage" :
-                          storageMode === "indexedDB" ? "IndexedDB" : "Memory Only";
-      badge.className = "storage-badge " +
-        (storageMode === "localStorage" ? "storage-local" :
-         storageMode === "sessionStorage" ? "storage-session" :
-         storageMode === "indexedDB" ? "storage-indexeddb" : "storage-memory");
+    // Monitor online/offline
+    window.addEventListener('online', () => {
+      if (!isOnlineReady) {
+        checkOnlineAndRetry();
+      } else {
+        performAutoSync();
+        startAutoSyncPolling();
+      }
+    });
+    window.addEventListener('offline', () => {
+      showOfflineScreen('Koneksi internet terputus. Aplikasi membutuhkan internet untuk mengakses & menyimpan timer di cloud (GAS).');
+    });
+
+    // ========== DETERMINISTIC TIMER CATCH-UP (tetap jalan saat web ditutup) ==========
+    function getBossRespawnMs(boss) {
+      return (boss.type === "MVP" ? 4 : 3) * 3600 * 1000;
     }
 
-    function applyLoadedData(parsed) {
-      if (!parsed || !Array.isArray(parsed.bosses) || parsed.bosses.length !== INITIAL_BOSSES.length) return;
-      soundEnabled = parsed.soundEnabled !== undefined ? parsed.soundEnabled : true;
+    // Memajukan timer boss secara deterministik berdasarkan siklus respawn + grace period.
+    // Hasil selalu sama di semua device tanpa drift waktu dan tanpa double-counting.
+    function advanceBossIfExpired(boss, now) {
+      const respawnMs = getBossRespawnMs(boss);
+      const cycleMs = respawnMs + GRACE_PERIOD_MS;
+      const targetTs = Number(boss.targetTimestamp);
+      if (!Number.isFinite(targetTs) || targetTs <= 0) return { changed: false, cycled: false };
+
+      if (now < targetTs) {
+        const changed = boss.gracePeriodStart !== null;
+        boss.gracePeriodStart = null;
+        return { changed, cycled: false };
+      }
+
+      // Masih dalam jendela grace period [targetTs, targetTs + GRACE_PERIOD_MS)
+      if (now < targetTs + GRACE_PERIOD_MS) {
+        const changed = boss.gracePeriodStart !== targetTs;
+        boss.gracePeriodStart = targetTs;
+        return { changed, cycled: false };
+      }
+
+      // Melewati grace period (mis. web sempat ditutup beberapa jam/hari)
+      const missedCycles = Math.floor((now - targetTs - GRACE_PERIOD_MS) / cycleMs) + 1;
+      boss.targetTimestamp = targetTs + missedCycles * cycleMs;
+      boss.count = (boss.count || 0) + missedCycles;
+      if (now >= boss.targetTimestamp && now < boss.targetTimestamp + GRACE_PERIOD_MS) {
+        boss.gracePeriodStart = boss.targetTimestamp;
+      } else {
+        boss.gracePeriodStart = null;
+      }
+      notified5MinIds.delete(boss.id);
+      notified2MinIds.delete(boss.id);
+      notifiedSpawnIds.delete(boss.id);
+      return { changed: true, cycled: true };
+    }
+
+    // ========== CLOUD SYNC FUNCTIONS (GAS Cloud-Only) ==========
+    function buildCloudPayload() {
+      const updatedAt = Date.now();
+      return {
+        key: CLOUD_KEY,
+        soundEnabled,
+        bosses: bosses.map(b => ({
+          id: b.id,
+          targetTimestamp: b.targetTimestamp,
+          count: b.count || 0,
+          gracePeriodStart: b.gracePeriodStart || null
+        })),
+        updatedAt
+      };
+    }
+
+    function parseGasJson(text) {
+      try {
+        return JSON.parse(text);
+      } catch (e) {
+        const cleaned = text.replace(/^\/\*O_o\*\/\s*/, "").trim();
+        return JSON.parse(cleaned);
+      }
+    }
+
+    function parseTimestampMs(val) {
+      if (typeof val === "number" && Number.isFinite(val)) return val;
+      if (typeof val === "string") {
+        const parsed = Date.parse(val);
+        if (Number.isFinite(parsed)) return parsed;
+        const asNum = Number(val);
+        if (Number.isFinite(asNum)) return asNum;
+      }
+      return 0;
+    }
+
+    function updateSyncBadge(status, text) {
+      const badge = document.getElementById("syncBadge");
+      const btn = document.getElementById("syncCloudBtn");
+      if (badge) {
+        badge.textContent = text;
+        badge.className = "sync-badge " +
+          (status === "connected" ? "sync-connected" :
+           status === "offline" ? "sync-offline" :
+           status === "error" ? "sync-error" :
+           status === "syncing" ? "sync-pending sync-syncing" : "sync-pending");
+      }
+      if (btn) {
+        btn.disabled = status === "syncing";
+        btn.textContent = status === "syncing" ? "☁️ Menyinkron..." : "☁️ Sync Cloud";
+      }
+    }
+
+    async function fetchFromCloud() {
+      if (!cloudSyncEnabled || !navigator.onLine) return null;
+      const fetchStart = performance.now();
+      try {
+        const url = `${CLOUD_WEBAPP_URL}?key=${encodeURIComponent(CLOUD_KEY)}&_=${Date.now()}`;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
+        const res = await fetch(url, {
+          method: "GET",
+          signal: controller.signal,
+          redirect: "follow",
+          cache: "no-store"
+        });
+        clearTimeout(timeoutId);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        const raw = parseGasJson(text);
+        if (raw && raw.ok === false) {
+          console.warn("[Cloud] Fetch: server returned ok=false", raw);
+          return null;
+        }
+        const payload = raw?.data ?? raw;
+        const updatedAtMs = Math.max(
+          parseTimestampMs(raw?.updatedAt),
+          parseTimestampMs(payload?.updatedAt)
+        );
+        const meta = { key: raw?.key, updatedAt: updatedAtMs };
+        if (!payload || !Array.isArray(payload.bosses)) {
+          console.warn("[Cloud] Fetch: missing or invalid data.bosses", { hasPayload: !!payload, keys: payload ? Object.keys(payload) : "none" });
+          return null;
+        }
+        if (payload.bosses.length !== INITIAL_BOSSES.length) {
+          console.warn("[Cloud] Fetch: bosses length mismatch", { got: payload.bosses.length, expected: INITIAL_BOSSES.length });
+          return null;
+        }
+        window.lastFetchDuration = performance.now() - fetchStart;
+        console.log("[Cloud] Fetch OK:", updatedAtMs ? new Date(updatedAtMs).toLocaleString() : "no timestamp", "| bosses:", payload.bosses.length, "| duration:", window.lastFetchDuration.toFixed(0) + "ms");
+        return { ...payload, _meta: meta };
+      } catch (e) {
+        window.lastFetchDuration = performance.now() - fetchStart;
+        console.error("[Cloud] Fetch failed:", e.name, e.message, "| duration:", window.lastFetchDuration.toFixed(0) + "ms");
+        return null;
+      }
+    }
+
+    async function pushToCloud() {
+      if (!cloudSyncEnabled || !navigator.onLine) {
+        if (!navigator.onLine) {
+          showOfflineScreen('Koneksi internet terputus. Perubahan belum dapat disimpan ke cloud (GAS).');
+        }
+        return false;
+      }
+      if (isSyncing) {
+        pendingSync = true;
+        return false;
+      }
+      if (cloudPushTimer) {
+        clearTimeout(cloudPushTimer);
+        cloudPushTimer = null;
+      }
+
+      const pushStart = performance.now();
+      isSyncing = true;
+      pendingSync = false;
+      let pushedOk = false;
+      updateSyncBadge("syncing", "Cloud: Menyinkron...");
+      try {
+        const payload = buildCloudPayload();
+        console.log("[Cloud] Push payload:", { key: payload.key, bossCount: payload.bosses?.length, updatedAt: payload.updatedAt });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 12000);
+        const res = await fetch(CLOUD_WEBAPP_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+          redirect: "follow"
+        });
+        clearTimeout(timeoutId);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        const result = parseGasJson(text);
+        if (result && result.ok === false) {
+          throw new Error(result.error || "GAS returned ok=false");
+        }
+        window.lastPushDuration = performance.now() - pushStart;
+        window.lastSyncedAt = Date.now();
+        lastCloudUpdatedAt = Math.max(lastCloudUpdatedAt, payload.updatedAt);
+        console.log("[Cloud] Push OK:", result, "| duration:", window.lastPushDuration.toFixed(0) + "ms");
+        updateSyncBadge("connected", `Cloud: Tersinkron ${new Date(window.lastSyncedAt).toLocaleTimeString()}`);
+        notifyPushServerSchedule();
+        pushedOk = true;
+      } catch (e) {
+        window.lastPushDuration = performance.now() - pushStart;
+        console.error("[Cloud] Push failed:", e.name, e.message, "| duration:", window.lastPushDuration.toFixed(0) + "ms");
+        updateSyncBadge("error", "Cloud: Gagal - " + e.message);
+        pendingSync = true;
+      } finally {
+        isSyncing = false;
+        // Jika ada perubahan baru selama request berlangsung, dorong ulang agar tidak hilang
+        if (pendingSync && navigator.onLine) {
+          scheduleCloudPush();
+        }
+      }
+      return pushedOk;
+    }
+
+    async function syncToCloud() {
+      if (!navigator.onLine) {
+        showOfflineScreen('Tidak ada koneksi internet. Hubungkan perangkat Anda untuk sinkronisasi cloud.');
+        return;
+      }
+      if (isSyncing) return;
+      if (pendingSync || cloudPushTimer) {
+        await pushToCloud();
+        return;
+      }
+      updateSyncBadge("syncing", "Cloud: Mengambil...");
+      const cloudData = await fetchFromCloud();
+      if (cloudData) {
+        const cycled = applyCloudData(cloudData);
+        window.lastSyncedAt = Date.now();
+        updateSoundButtonUI();
+        renderList();
+        const syncTime = new Date(window.lastSyncedAt).toLocaleTimeString();
+        updateSyncBadge("connected", `Cloud: Tersinkron ${syncTime}`);
+        if (cycled) scheduleCloudPush();
+      } else {
+        updateSyncBadge("error", "Cloud: Gagal memuat data");
+      }
+    }
+
+    // Mengembalikan true jika ada boss yang mengalami rollover siklus saat dimuat
+    function applyCloudData(cloudData) {
+      if (!cloudData || !Array.isArray(cloudData.bosses)) return false;
+      if (cloudData.bosses.length !== INITIAL_BOSSES.length) return false;
+
+      const now = Date.now();
+      const cloudMap = new Map(cloudData.bosses.map(b => [b.id, {
+        targetTimestamp: Number(b.targetTimestamp),
+        count: Number(b.count ?? 0),
+        gracePeriodStart: b.gracePeriodStart != null ? Number(b.gracePeriodStart) : null
+      }]));
+
+      let anyCycled = false;
       bosses = INITIAL_BOSSES.map(base => {
-        const found = parsed.bosses.find(item => item.id === base.id);
-        return {
+        const cloudBoss = cloudMap.get(base.id);
+        const boss = {
           ...base,
-          targetTimestamp: found ? found.targetTimestamp : (SNAPSHOT_TIME_MS + base.initialSec * 1000),
-          count: found ? (found.count || 0) : 0,
-          gracePeriodStart: found ? (found.gracePeriodStart || null) : null
+          targetTimestamp: cloudBoss && Number.isFinite(cloudBoss.targetTimestamp) ? cloudBoss.targetTimestamp : now,
+          count: cloudBoss && Number.isFinite(cloudBoss.count) ? cloudBoss.count : 0,
+          gracePeriodStart: cloudBoss && Number.isFinite(cloudBoss.gracePeriodStart) ? cloudBoss.gracePeriodStart : null
         };
+        const { cycled } = advanceBossIfExpired(boss, now);
+        if (cycled) anyCycled = true;
+        return boss;
       });
+
+      const metaUpdatedAt = cloudData._meta?.updatedAt || 0;
+      if (metaUpdatedAt > lastCloudUpdatedAt) lastCloudUpdatedAt = metaUpdatedAt;
+      if (cloudData.soundEnabled !== undefined) soundEnabled = Boolean(cloudData.soundEnabled);
+      notifyPushServerSchedule();
+      return anyCycled;
     }
+
+    async function initialCloudLoad() {
+      updateSyncBadge("pending", "Cloud: Mengambil...");
+      const cloudData = await fetchFromCloud();
+      if (!cloudData) {
+        updateSyncBadge("error", "Cloud: Gagal memuat data");
+        return false;
+      }
+      const cycled = applyCloudData(cloudData);
+      window.lastSyncedAt = Date.now();
+      updateSoundButtonUI();
+      renderList();
+      const syncTime = new Date(window.lastSyncedAt).toLocaleTimeString();
+      updateSyncBadge("connected", `Cloud: Tersinkron ${syncTime}`);
+      // Jika timer sempat melewati 1+ siklus saat web ditutup, simpan hasil catch-up ke GAS
+      if (cycled) {
+        markLocalChange();
+        scheduleCloudPush();
+      }
+      return true;
+    }
+
+    function scheduleCloudPush() {
+      pendingSync = true;
+      if (isSyncing) return;
+      if (cloudPushTimer) clearTimeout(cloudPushTimer);
+      cloudPushTimer = setTimeout(() => {
+        cloudPushTimer = null;
+        if (pendingSync && !isSyncing) {
+          pushToCloud();
+        }
+      }, CLOUD_PUSH_DEBOUNCE_MS);
+    }
+
+    function triggerCloudSync() {
+      scheduleCloudPush();
+    }
+
+    function markLocalChange() {
+      lastLocalChangeAt = Date.now();
+      pendingSync = true;
+    }
+
+    // ========== AUTO-SYNC PULL ==========
+    function canAutoSyncNow() {
+      if (!cloudSyncEnabled || !isOnlineReady) return false;
+      if (!navigator.onLine) return false;
+      if (isSyncing || pendingSync || cloudPushTimer) return false;
+      const now = Date.now();
+      if (now - lastAutoSyncAt < AUTO_SYNC_COOLDOWN_MS) return false;
+      if (now - lastLocalChangeAt < LOCAL_CHANGE_GUARD_MS) return false;
+      if (!isTabVisible) return false;
+      return true;
+    }
+
+    async function performAutoSync() {
+      if (!canAutoSyncNow()) return false;
+      lastAutoSyncAt = Date.now();
+      try {
+        const cloudData = await fetchFromCloud();
+        if (!cloudData) {
+          if (!navigator.onLine) showOfflineScreen('Koneksi internet terputus.');
+          return false;
+        }
+        // Jangan timpa state lokal dengan snapshot cloud yang lebih lama
+        const cloudUpdatedAt = cloudData._meta?.updatedAt || 0;
+        if (cloudUpdatedAt && lastCloudUpdatedAt && cloudUpdatedAt < lastCloudUpdatedAt) {
+          console.log("[AutoSync] Skip stale cloud snapshot:", cloudUpdatedAt, "<", lastCloudUpdatedAt);
+          return false;
+        }
+        const cycled = applyCloudData(cloudData);
+        window.lastSyncedAt = Date.now();
+        updateSoundButtonUI();
+        renderList();
+        const syncTime = new Date(window.lastSyncedAt).toLocaleTimeString();
+        updateSyncBadge("connected", `Cloud: Tersinkron ${syncTime} (auto)`);
+        if (cycled) {
+          markLocalChange();
+          scheduleCloudPush();
+        }
+        console.log("[AutoSync] Pull OK:", syncTime);
+        return true;
+      } catch (e) {
+        console.warn("[AutoSync] Pull failed:", e.message);
+        return false;
+      }
+    }
+
+    function startAutoSyncPolling() {
+      if (autoSyncPollTimer) return;
+      autoSyncPollTimer = setInterval(() => {
+        if (isTabVisible && !document.hidden) performAutoSync();
+      }, AUTO_SYNC_POLL_INTERVAL_MS);
+    }
+
+    function stopAutoSyncPolling() {
+      if (autoSyncPollTimer) {
+        clearInterval(autoSyncPollTimer);
+        autoSyncPollTimer = null;
+      }
+    }
+
+    function flushPendingPushOnHide() {
+      if (!pendingSync || isSyncing || !navigator.onLine) return;
+      if (cloudPushTimer) {
+        clearTimeout(cloudPushTimer);
+        cloudPushTimer = null;
+      }
+      try {
+        const body = JSON.stringify(buildCloudPayload());
+        if (navigator.sendBeacon && navigator.sendBeacon(CLOUD_WEBAPP_URL, new Blob([body], { type: "text/plain;charset=utf-8" }))) {
+          console.log("[Cloud] Flushed pending update via sendBeacon");
+          pendingSync = false;
+        }
+      } catch (e) {
+        console.warn("[Cloud] sendBeacon flush failed:", e.message);
+      }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      isTabVisible = !document.hidden;
+      if (isTabVisible) {
+        if (isOnlineReady) {
+          performAutoSync();
+          startAutoSyncPolling();
+        }
+      } else {
+        flushPendingPushOnHide();
+        stopAutoSyncPolling();
+      }
+    });
+    window.addEventListener("pagehide", flushPendingPushOnHide);
+    window.addEventListener("focus", () => {
+      if (isTabVisible && isOnlineReady) performAutoSync();
+    });
 
     // ========== PUSH NOTIFICATION FUNCTIONS ==========
     function urlBase64ToUint8Array(base64String) {
-      const padding = '='.repeat((4 - base64String.length % 4) % 4);
-      const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+      if (!base64String || typeof base64String !== 'string') {
+        throw new Error('VAPID public key is missing or invalid');
+      }
+      const trimmed = base64String.trim();
+      if (!trimmed) {
+        throw new Error('VAPID public key is empty after trimming');
+      }
+      const padding = '='.repeat((4 - trimmed.length % 4) % 4);
+      const base64 = (trimmed + padding).replace(/-/g, '+').replace(/_/g, '/');
       const rawData = window.atob(base64);
       const outputArray = new Uint8Array(rawData.length);
       for (let i = 0; i < rawData.length; ++i) {
         outputArray[i] = rawData.charCodeAt(i);
       }
       return outputArray;
+    }
+
+    function sendAppUrlToSw(reg) {
+      try {
+        const msg = { type: 'SET_APP_URL', url: APP_BASE_URL };
+        if (reg?.active) reg.active.postMessage(msg);
+        if (reg?.waiting) reg.waiting.postMessage(msg);
+        if (reg?.installing) reg.installing.postMessage(msg);
+      } catch (e) {}
     }
 
     async function registerServiceWorker() {
@@ -541,11 +879,41 @@
       }
       try {
         swRegistration = await navigator.serviceWorker.register('./sw.js');
+        await navigator.serviceWorker.ready;
+        sendAppUrlToSw(swRegistration);
         console.log('[Push] SW registered:', swRegistration.scope);
         return true;
       } catch (e) {
         console.error('[Push] SW registration failed:', e);
         return false;
+      }
+    }
+
+    async function restorePushState() {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+      try {
+        const reg = await navigator.serviceWorker.getRegistration('./sw.js');
+        if (!reg) {
+          updatePushBadge('disabled');
+          return;
+        }
+        swRegistration = reg;
+        sendAppUrlToSw(reg);
+        const existingSub = await reg.pushManager.getSubscription();
+        if (existingSub) {
+          pushSubscription = existingSub;
+          pushEnabled = true;
+          updatePushBadge('enabled');
+          // Pastikan server punya subscription & jadwal terbaru
+          sendSubscriptionToServer(existingSub);
+          notifyPushServerSchedule(true);
+        } else {
+          pushEnabled = false;
+          updatePushBadge('disabled');
+        }
+      } catch (e) {
+        console.warn('[Push] Restore state failed:', e.message);
+        updatePushBadge('disabled');
       }
     }
 
@@ -561,6 +929,9 @@
     async function subscribeToPush() {
       if (!swRegistration) return null;
       try {
+        if (!PUSH_VAPID_PUBLIC_KEY || PUSH_VAPID_PUBLIC_KEY === "YOUR_VAPID_PUBLIC_KEY_HERE") {
+          throw new Error('PUSH_VAPID_PUBLIC_KEY belum di-set. Isi dengan public key dari Railway (npx web-push generate-vapid-keys)');
+        }
         const applicationServerKey = urlBase64ToUint8Array(PUSH_VAPID_PUBLIC_KEY);
         pushSubscription = await swRegistration.pushManager.subscribe({
           userVisibleOnly: true,
@@ -570,6 +941,13 @@
         return pushSubscription;
       } catch (e) {
         console.error('[Push] Subscribe failed:', e);
+        if (e instanceof Error) {
+          if (e.message.includes('applicationServerKey') || e.name === 'InvalidAccessError') {
+            alert('❌ VAPID key tidak valid. Pastikan PUSH_VAPID_PUBLIC_KEY di HTML sama persis dengan VAPID_PUBLIC_KEY di Railway (tanpa spasi/baris baru).');
+          } else if (e.message.includes('VAPID public key')) {
+            alert('❌ ' + e.message);
+          }
+        }
         return null;
       }
     }
@@ -579,10 +957,7 @@
         const res = await fetch(`${PUSH_SERVER_URL}/api/subscribe`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            subscription,
-            cloudKey: CLOUD_KEY
-          })
+          body: JSON.stringify({ subscription, cloudKey: CLOUD_KEY })
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
@@ -594,18 +969,21 @@
       }
     }
 
-    // Non-blocking push server schedule update - completely isolated from cloud sync
-    function notifyPushServerSchedule() {
-      if (!pushEnabled) return;
-      // Fire-and-forget: never await, never block cloud sync
+    function notifyPushServerSchedule(force = false) {
+      if (!pushEnabled || !navigator.onLine) return;
+      const schedule = bosses
+        .filter(b => b.targetTimestamp > Date.now() - GRACE_PERIOD_MS)
+        .map(b => ({ id: b.id, name: b.name, type: b.type, element: b.element, map: b.map, targetTimestamp: b.targetTimestamp }));
+      const hash = JSON.stringify(schedule.map(s => [s.id, s.targetTimestamp]));
+      if (!force && hash === lastScheduleHash) return;
+      lastScheduleHash = hash;
       fetch(`${PUSH_SERVER_URL}/api/schedule`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           cloudKey: CLOUD_KEY,
-          schedule: bosses
-            .filter(b => b.targetTimestamp > Date.now())
-            .map(b => ({ id: b.id, name: b.name, type: b.type, element: b.element, map: b.map, targetTimestamp: b.targetTimestamp }))
+          schedule,
+          updatedAt: Date.now()
         })
       }).catch(err => console.warn('[Push] Schedule notify failed (non-blocking):', err.message));
     }
@@ -621,7 +999,7 @@
       };
       const s = states[status] || states.disabled;
       badge.textContent = s.text;
-      badge.className = "storage-badge " + s.class;
+      badge.className = "push-badge " + s.class;
       if (btn) btn.textContent = s.btnText;
     }
 
@@ -650,29 +1028,30 @@
       }
       pushEnabled = true;
       updatePushBadge('enabled');
-      // Send current schedule to push server (non-blocking)
-      notifyPushServerSchedule();
+      notifyPushServerSchedule(true);
       alert('✅ Push Notifikasi aktif! Notifikasi spawn akan tampil di HP (meski tab tertutup).');
     }
 
     async function disablePushNotifications() {
+      let endpoint = null;
       if (pushSubscription) {
+        endpoint = pushSubscription.endpoint || null;
         try {
           await pushSubscription.unsubscribe();
         } catch (e) {}
         pushSubscription = null;
       }
       pushEnabled = false;
+      lastScheduleHash = "";
       updatePushBadge('disabled');
-      // Optionally notify server to remove subscription
       try {
         await fetch(`${PUSH_SERVER_URL}/api/subscribe`, {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cloudKey: CLOUD_KEY })
+          body: JSON.stringify({ cloudKey: CLOUD_KEY, endpoint })
         });
       } catch (e) {}
-      alert('🔕 Push Notifikasi dimatikan.');
+      alert('🔕 Push Notifikasi dimatikan untuk perangkat ini.');
     }
 
     async function togglePushNotifications() {
@@ -681,337 +1060,6 @@
       } else {
         await enablePushNotifications();
       }
-    }
-
-    // Load push state from localStorage on startup
-    function loadPushState() {
-      try {
-        const saved = localStorage.getItem('roy_push_enabled');
-        if (saved === 'true' && PUSH_VAPID_PUBLIC_KEY !== "YOUR_VAPID_PUBLIC_KEY_HERE") {
-          // Auto-re-enable if previously enabled and VAPID key is set
-          setTimeout(() => enablePushNotifications(), 1000);
-        }
-      } catch (e) {}
-    }
-
-    function savePushState(enabled) {
-      try {
-        localStorage.setItem('roy_push_enabled', String(enabled));
-      } catch (e) {}
-    }
-
-    // Override enable/disable to save state
-    const originalEnable = enablePushNotifications;
-    enablePushNotifications = async function() {
-      await originalEnable();
-      savePushState(true);
-    };
-    const originalDisable = disablePushNotifications;
-    disablePushNotifications = async function() {
-      await originalDisable();
-      savePushState(false);
-    };
-
-    // ========== CLOUD SYNC FUNCTIONS ==========
-    function buildCloudPayload() {
-      return {
-        key: CLOUD_KEY,
-        soundEnabled,
-        bosses: bosses.map(b => ({ id: b.id, targetTimestamp: b.targetTimestamp, count: b.count || 0, gracePeriodStart: b.gracePeriodStart || null })),
-        updatedAt: Date.now()
-      };
-    }
-
-    function updateSyncBadge(status, text) {
-      const badge = document.getElementById("syncBadge");
-      const btn = document.getElementById("syncCloudBtn");
-      if (!badge) return;
-      badge.textContent = text;
-      badge.className = "sync-badge " +
-        (status === "connected" ? "sync-connected" :
-         status === "offline" ? "sync-offline" :
-         status === "error" ? "sync-error" :
-         status === "syncing" ? "sync-pending sync-syncing" : "sync-pending");
-      if (btn) {
-        btn.disabled = status === "syncing";
-        btn.textContent = status === "syncing" ? "☁️ Menyinkron..." : "☁️ Sync Cloud";
-      }
-    }
-
-    async function fetchFromCloud() {
-      if (!cloudSyncEnabled) return null;
-      try {
-        const url = `${CLOUD_WEBAPP_URL}?key=${encodeURIComponent(CLOUD_KEY)}&_=${Date.now()}`;
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 8000);
-        const res = await fetch(url, {
-          method: "GET",
-          signal: controller.signal,
-          redirect: "follow"
-        });
-        clearTimeout(timeoutId);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const text = await res.text();
-        let raw;
-        try {
-          raw = JSON.parse(text);
-        } catch (e) {
-          const cleaned = text.replace(/^\/\*O_o\*\/\s*/, "").trim();
-          raw = JSON.parse(cleaned);
-        }
-        // Handle new GAS response structure: { ok: true, key, updatedAt, data: {...} }
-        if (raw && raw.ok === false) {
-          console.warn("[Cloud] Fetch: server returned ok=false", raw);
-          return null;
-        }
-        const payload = raw?.data ?? raw; // fallback to raw if no data wrapper
-        const meta = { key: raw?.key, updatedAt: raw?.updatedAt ?? payload?.updatedAt };
-        if (!payload || !Array.isArray(payload.bosses)) {
-          console.warn("[Cloud] Fetch: missing or invalid data.bosses", { hasPayload: !!payload, keys: payload ? Object.keys(payload) : "none" });
-          return null;
-        }
-        if (payload.bosses.length !== INITIAL_BOSSES.length) {
-          console.warn("[Cloud] Fetch: bosses length mismatch", { got: payload.bosses.length, expected: INITIAL_BOSSES.length });
-          return null;
-        }
-        console.log("[Cloud] Fetch OK:", meta.updatedAt ? new Date(meta.updatedAt).toLocaleString() : "no timestamp", "| bosses:", payload.bosses.length);
-        return { ...payload, _meta: meta }; // attach meta for callers
-      } catch (e) {
-        console.error("[Cloud] Fetch failed:", e.name, e.message, e.stack);
-        return null;
-      }
-    }
-
-    async function pushToCloud() {
-      if (!cloudSyncEnabled || isSyncing) return false;
-      isSyncing = true;
-      pendingSync = false;
-      updateSyncBadge("syncing", "Cloud: Menyinkron...");
-      try {
-        const payload = buildCloudPayload();
-        console.log("[Cloud] Push payload:", { key: payload.key, bossCount: payload.bosses?.length, updatedAt: payload.updatedAt });
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000);
-        const res = await fetch(CLOUD_WEBAPP_URL, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify(payload),
-          signal: controller.signal,
-          redirect: "follow"
-        });
-        clearTimeout(timeoutId);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const text = await res.text();
-        let result;
-        try {
-          result = JSON.parse(text);
-        } catch (e) {
-          const cleaned = text.replace(/^\/\*O_o\*\/\s*/, "").trim();
-          result = JSON.parse(cleaned);
-        }
-        console.log("[Cloud] Push OK:", result);
-        lastSyncTime = Date.now();
-        updateSyncBadge("connected", `Cloud: Tersinkron ${new Date().toLocaleTimeString()}`);
-        // Notify push server (non-blocking, fire-and-forget)
-        notifyPushServerSchedule();
-        return true;
-      } catch (e) {
-        console.error("[Cloud] Push failed:", e.name, e.message, e.stack);
-        updateSyncBadge("error", "Cloud: Gagal - " + e.message);
-        pendingSync = true;
-        return false;
-      } finally {
-        isSyncing = false;
-      }
-    }
-
-    async function syncToCloud() {
-      if (isSyncing) return;
-      const pushed = await pushToCloud();
-      if (pushed) {
-        // Setelah push berhasil, ambil data terbaru dari cloud dan terapkan
-        const cloudData = await fetchFromCloud();
-        if (cloudData && Array.isArray(cloudData.bosses) && cloudData.bosses.length === INITIAL_BOSSES.length) {
-          applyCloudData(cloudData);
-          saveBossData();
-          updateSoundButtonUI();
-          renderList();
-        }
-      }
-    }
-
-    function applyCloudData(cloudData) {
-      if (!cloudData || !Array.isArray(cloudData.bosses)) return false;
-      if (cloudData.bosses.length !== INITIAL_BOSSES.length) return false;
-
-      const cloudMap = new Map(cloudData.bosses.map(b => [b.id, {
-        targetTimestamp: b.targetTimestamp,
-        count: b.count ?? 0,
-        gracePeriodStart: b.gracePeriodStart ?? null
-      }]));
-
-      bosses = INITIAL_BOSSES.map(base => {
-        const cloudBoss = cloudMap.get(base.id);
-        const targetTimestamp = cloudBoss?.targetTimestamp ?? (SNAPSHOT_TIME_MS + base.initialSec * 1000);
-        const count = cloudBoss?.count ?? 0;
-        const gracePeriodStart = cloudBoss?.gracePeriodStart ?? null;
-        return { ...base, targetTimestamp, count, gracePeriodStart };
-      });
-
-      if (cloudData.soundEnabled !== undefined) soundEnabled = cloudData.soundEnabled;
-      // Notify push server (non-blocking, fire-and-forget)
-      notifyPushServerSchedule();
-      return true;
-    }
-
-    async function initialCloudLoad() {
-      updateSyncBadge("pending", "Cloud: Mengambil...");
-      const cloudData = await fetchFromCloud();
-      if (cloudData && Array.isArray(cloudData.bosses) && cloudData.bosses.length === INITIAL_BOSSES.length) {
-        applyCloudData(cloudData);
-        saveBossData();
-        updateSoundButtonUI();
-        renderList();
-        lastSyncTime = Date.now();
-        const meta = cloudData._meta;
-        const syncTime = meta?.updatedAt ? new Date(meta.updatedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
-        updateSyncBadge("connected", `Cloud: Tersinkron ${syncTime}`);
-        return true;
-      } else {
-        updateSyncBadge("offline", "Cloud: Offline (pakai lokal)");
-        renderList();
-        return false;
-      }
-    }
-
-    function triggerCloudSync() {
-      if (isSyncing) {
-        pendingSync = true;
-        return;
-      }
-      setTimeout(() => {
-        if (pendingSync || isSyncing) {
-          pendingSync = false;
-          pushToCloud();
-        }
-      }, 500);
-      pendingSync = true;
-    }
-
-    // ========== MEMUAT DATA ==========
-    async function loadBossData() {
-      detectStorage();
-
-      // Load avatars
-      try {
-        const savedAvatars = loadFromStorage(AVATAR_STORAGE_KEY);
-        if (savedAvatars) {
-          const parsed = JSON.parse(savedAvatars);
-          if (parsed && typeof parsed === "object") customAvatars = parsed;
-        }
-      } catch (e) {}
-
-      // Load timer data
-      try {
-        const raw = loadFromStorage(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && Array.isArray(parsed.bosses) && parsed.bosses.length === INITIAL_BOSSES.length) {
-            applyLoadedData(parsed);
-            updateStorageBadge();
-            await initialCloudLoad();
-            return;
-          }
-        }
-      } catch (e) {}
-
-      // Default init
-      bosses = INITIAL_BOSSES.map(base => ({
-        ...base,
-        targetTimestamp: SNAPSHOT_TIME_MS + base.initialSec * 1000,
-        count: 0,
-        gracePeriodStart: null
-      }));
-      saveBossData();
-      updateStorageBadge();
-      await initialCloudLoad();
-    }
-
-    // Menyimpan state timer
-    function saveBossData() {
-      const payload = {
-        soundEnabled,
-        bosses: bosses.map(b => ({ id: b.id, targetTimestamp: b.targetTimestamp, count: b.count || 0, gracePeriodStart: b.gracePeriodStart || null }))
-      };
-      saveToStorage(STORAGE_KEY, JSON.stringify(payload));
-    }
-
-    function saveCustomAvatars() {
-      saveToStorage(AVATAR_STORAGE_KEY, JSON.stringify(customAvatars));
-    }
-
-    // ========== EXPORT / IMPORT BACKUP ==========
-    function exportBackup() {
-      const data = {
-        version: 3,
-        exportedAt: new Date().toISOString(),
-        storageMode,
-        soundEnabled,
-        bosses: bosses.map(b => ({ id: b.id, targetTimestamp: b.targetTimestamp, count: b.count || 0, gracePeriodStart: b.gracePeriodStart || null })),
-        customAvatars
-      };
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `roy-timer-backup-${new Date().toISOString().slice(0,19).replace(/[:.]/g,"-")}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-    }
-
-    function importBackup(event) {
-      const file = event.target.files && event.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = function(e) {
-        try {
-          const data = JSON.parse(e.target.result);
-          if (!data || !Array.isArray(data.bosses)) throw new Error("Format tidak valid");
-
-          if (data.bosses.length !== INITIAL_BOSSES.length) throw new Error("Jumlah boss tidak cocok");
-
-          soundEnabled = data.soundEnabled !== undefined ? data.soundEnabled : true;
-          bosses = INITIAL_BOSSES.map(base => {
-            const found = data.bosses.find(item => item.id === base.id);
-            return {
-              ...base,
-              targetTimestamp: found ? found.targetTimestamp : (SNAPSHOT_TIME_MS + base.initialSec * 1000),
-              count: found ? (found.count || 0) : 0,
-              gracePeriodStart: found ? (found.gracePeriodStart || null) : null
-            };
-          });
-
-          if (data.customAvatars && typeof data.customAvatars === "object") {
-            customAvatars = data.customAvatars;
-          }
-
-          notified5MinIds.clear();
-          notified2MinIds.clear();
-          notifiedSpawnIds.clear();
-
-          saveBossData();
-          saveCustomAvatars();
-          updateSoundButtonUI();
-          renderList();
-          triggerCloudSync();
-          notifyPushServerSchedule();
-          alert("✅ Backup berhasil di-import!");
-        } catch (err) {
-          alert("❌ Import gagal: " + err.message);
-        }
-        event.target.value = "";
-      };
-      reader.readAsText(file);
     }
 
     // ========== AUDIO ==========
@@ -1099,8 +1147,7 @@
     function toggleSound() {
       soundEnabled = !soundEnabled;
       updateSoundButtonUI();
-      saveBossData();
-      syncToCloud();
+      markLocalChange(); triggerCloudSync();
       if (soundEnabled) { getAudioContext(); playChime(); }
     }
 
@@ -1161,16 +1208,16 @@
       if (!editingBossId) return;
       const target = bosses.find(b => b.id === editingBossId);
       if (!target) return;
-      const h = Math.max(0, parseInt(document.getElementById("inputHours").value || "0", 10));
-      const m = Math.max(0, Math.min(59, parseInt(document.getElementById("inputMinutes").value || "0", 10)));
-      const s = Math.max(0, Math.min(59, parseInt(document.getElementById("inputSeconds").value || "0", 10)));
+      const h = Math.max(0, Math.min(23, parseInt(document.getElementById("inputHours").value || "0", 10) || 0));
+      const m = Math.max(0, Math.min(59, parseInt(document.getElementById("inputMinutes").value || "0", 10) || 0));
+      const s = Math.max(0, Math.min(59, parseInt(document.getElementById("inputSeconds").value || "0", 10) || 0));
       const totalSec = h * 3600 + m * 60 + s;
       target.targetTimestamp = Date.now() + totalSec * 1000;
       target.gracePeriodStart = null;
       if (totalSec > 300) notified5MinIds.delete(target.id);
       if (totalSec > 120) notified2MinIds.delete(target.id);
       if (totalSec > 0) notifiedSpawnIds.delete(target.id);
-      saveBossData(); closeEditModal(); renderList(); syncToCloud();
+      markLocalChange(); closeEditModal(); renderList(); scheduleCloudPush();
     }
 
     function markBossDead(id) {
@@ -1180,14 +1227,14 @@
       target.targetTimestamp = Date.now() + respawnHours * 3600 * 1000;
       target.gracePeriodStart = null;
       notified5MinIds.delete(id); notified2MinIds.delete(id); notifiedSpawnIds.delete(id);
-      saveBossData(); renderList(); syncToCloud();
+      markLocalChange(); renderList(); scheduleCloudPush();
     }
 
     function resetCount(id) {
       const target = bosses.find(b => b.id === id);
       if (!target) return;
       target.count = 0;
-      saveBossData(); renderList(); syncToCloud();
+      markLocalChange(); renderList(); scheduleCloudPush();
     }
 
     function adjustBossTimer(id, deltaSec) {
@@ -1202,7 +1249,7 @@
       if (remSec > 300) notified5MinIds.delete(id);
       if (remSec > 120) notified2MinIds.delete(id);
       if (remSec > 0) notifiedSpawnIds.delete(id);
-      saveBossData(); renderList(); syncToCloud();
+      markLocalChange(); renderList(); scheduleCloudPush();
     }
 
     function adjustAllTimers(deltaSec) {
@@ -1220,7 +1267,7 @@
           changed = true;
         }
       });
-      if (changed) { saveBossData(); renderList(); syncToCloud(); }
+      if (changed) { markLocalChange(); renderList(); scheduleCloudPush(); }
     }
 
     function formatHMS(totalSeconds) {
@@ -1254,7 +1301,7 @@
           const sy = (img.height - minSide) / 2;
           ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
           customAvatars[targetId] = canvas.toDataURL("image/jpeg", 0.82);
-          saveCustomAvatars(); renderList();
+          renderList();
         };
         img.src = loadEvent.target.result;
       };
@@ -1263,9 +1310,20 @@
 
     // Render Kartu Boss
     function renderList() {
+      if (!bosses.length) return;
       const now = Date.now();
       const container = document.getElementById("bossList");
-      const GRACE_PERIOD_MS = 5 * 60 * 1000; // 5 menit = 300 detik
+
+      // Majukan timer secara deterministik jika ada yang melewati grace period
+      let anyCycled = false;
+      bosses.forEach(boss => {
+        const { cycled } = advanceBossIfExpired(boss, now);
+        if (cycled) anyCycled = true;
+      });
+      if (anyCycled && isOnlineReady) {
+        markLocalChange();
+        scheduleCloudPush();
+      }
 
       let minCriticalSec = Infinity;
       bosses.forEach(b => {
@@ -1291,9 +1349,7 @@
         const remSec = Math.max(0, Math.floor((boss.targetTimestamp - now) / 1000));
         const isMVP = boss.type === "MVP";
         const respawnHours = isMVP ? 4 : 3;
-        const respawnMs = respawnHours * 3600 * 1000;
 
-        // Grace period logic
         let isInGracePeriod = false;
         let graceRemSec = 0;
         let displayTime = "";
@@ -1301,31 +1357,16 @@
         let cardClass = "flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition ";
 
         if (remSec === 0) {
-          if (!boss.gracePeriodStart) {
-            boss.gracePeriodStart = now;
-            saveBossData();
-          }
-          const graceElapsed = now - boss.gracePeriodStart;
-          if (graceElapsed >= GRACE_PERIOD_MS) {
-            boss.targetTimestamp = now + respawnMs;
-            boss.count = (boss.count || 0) + 1;
-            boss.gracePeriodStart = null;
-            notified5MinIds.delete(boss.id);
-            notified2MinIds.delete(boss.id);
-            notifiedSpawnIds.delete(boss.id);
-            saveBossData();
-            syncToCloud();
-          } else {
-            isInGracePeriod = true;
-            graceRemSec = Math.ceil((GRACE_PERIOD_MS - graceElapsed) / 1000);
-            const gm = String(Math.floor(graceRemSec / 60)).padStart(2, "0");
-            const gs = String(graceRemSec % 60).padStart(2, "0");
-            displayTime = `-${gm}:${gs}`;
-            timerTextClass += "text-emerald-400";
-            cardClass += "bg-emerald-950/40 border-emerald-500 spawn-active";
-          }
+          const graceStart = boss.gracePeriodStart || boss.targetTimestamp;
+          const graceElapsed = Math.max(0, now - graceStart);
+          isInGracePeriod = true;
+          graceRemSec = Math.max(0, Math.ceil((GRACE_PERIOD_MS - graceElapsed) / 1000));
+          const gm = String(Math.floor(graceRemSec / 60)).padStart(2, "0");
+          const gs = String(graceRemSec % 60).padStart(2, "0");
+          displayTime = `-${gm}:${gs}`;
+          timerTextClass += "text-emerald-400";
+          cardClass += "bg-emerald-950/40 border-emerald-500 spawn-active";
         } else {
-          boss.gracePeriodStart = null;
           if (remSec <= 10) {
             displayTime = formatHMS(remSec);
             timerTextClass += "text-rose-400";
@@ -1408,13 +1449,26 @@
       }).join("");
     }
 
-    // Inisialisasi
+    // ========== INIT ==========
+    function startRenderLoop() {
+      if (!renderIntervalId) {
+        renderIntervalId = setInterval(() => {
+          if (isOnlineReady) renderList();
+        }, 1000);
+      }
+      if (!metricsIntervalId) {
+        metricsIntervalId = setInterval(() => {
+          if (window.lastSyncedAt) {
+            const agoSec = Math.floor((Date.now() - window.lastSyncedAt) / 1000);
+            const agoText = agoSec < 60 ? `${agoSec}s` : `${Math.floor(agoSec / 60)}m ${agoSec % 60}s`;
+            console.log(`☁️ [Sync Metrics] Last synced: ${agoText} ago | fetch: ${window.lastFetchDuration?.toFixed(0) ?? '-'}ms | push: ${window.lastPushDuration?.toFixed(0) ?? '-'}ms`);
+          }
+        }, 30000);
+      }
+    }
+
     (async () => {
-      await loadBossData();
-      updateSoundButtonUI();
-      loadPushState();
-      // renderList() sudah dipanggil di initialCloudLoad (sukses/gagal)
-      setInterval(renderList, 1000);
+      await checkOnlineAndRetry();
     })();
   </script>
 </body>

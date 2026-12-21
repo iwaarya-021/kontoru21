@@ -20,6 +20,50 @@ const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY;
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:admin@example.com';
 const CLOUD_WEBAPP_URL = process.env.CLOUD_WEBAPP_URL || 'https://script.google.com/macros/s/AKfycbw78sQ4pjtDRl-Wk2H3rLgOHcwm_ckumgmuEaVr-w_AbJcaVY7RBeemdTydeoWDnZ3T/exec';
 const CLOUD_KEY = process.env.CLOUD_KEY || 'roy_yggdrasil_ch1';
+const TIMEZONE = process.env.TIMEZONE || 'Asia/Jakarta';
+const TIMEZONE_LABEL = process.env.TIMEZONE_LABEL || (TIMEZONE === 'Asia/Makassar' ? 'WITA' : TIMEZONE === 'Asia/Jayapura' ? 'WIT' : 'WIB');
+const GRACE_PERIOD_MS = 5 * 60 * 1000; // 5 menit grace window setelah spawn
+const SCHEDULER_INTERVAL_MS = 5000;    // cek tiap 5 detik (lebih rapat dari lebar window)
+const CLOUD_SYNC_INTERVAL_MS = 120000; // tarik ulang jadwal dari GAS tiap 2 menit
+
+// Metadata boss agar server tetap bisa menyusun notifikasi & auto-rollover saat web ditutup
+const BOSS_META = {
+  eddga:     { name: 'Eddga',      type: 'MVP',  element: 'Fire',    map: 'Payon East Forest' },
+  phreeoni:  { name: 'Phreeoni',   type: 'MVP',  element: 'Neutral', map: 'Sograt Desert' },
+  maya:      { name: 'Maya',       type: 'MVP',  element: 'Earth',   map: 'Ant Cavern' },
+  kraken:    { name: 'Kraken',     type: 'MVP',  element: 'Water',   map: 'Underwater Cave' },
+  mistress:  { name: 'Mistress',   type: 'MVP',  element: 'Wind',    map: 'Mjolnir Mountains' },
+  pharaoh:   { name: 'Pharaoh',    type: 'MVP',  element: 'Shadow',  map: 'Sphinx Cavern' },
+  dragonfly: { name: 'Dragon Fly', type: 'MINI', element: 'Wind',    map: 'Sograt Desert' },
+  eclipse:   { name: 'Eclipse',    type: 'MINI', element: 'Neutral', map: 'Prontera South Gate' },
+  deviling:  { name: 'Deviling',   type: 'MINI', element: 'Shadow',  map: 'Prontera West Gate' },
+  ghostring: { name: 'Ghostring',  type: 'MINI', element: 'Ghost',   map: 'Treasure Ship' },
+  angeling:  { name: 'Angeling',   type: 'MINI', element: 'Holy',    map: 'Prontera South Gate' },
+  mastering: { name: 'Mastering',  type: 'MINI', element: 'Water',   map: 'Labyrinth Forest' }
+};
+
+function getRespawnMs(type) {
+  return (type === 'MVP' ? 4 : 3) * 3600 * 1000;
+}
+
+// Memajukan timer boss secara deterministik saat sudah melewati grace period
+function advanceScheduleBoss(boss, now) {
+  const meta = BOSS_META[boss.id] || {};
+  const type = boss.type || meta.type || 'MVP';
+  const respawnMs = getRespawnMs(type);
+  const cycleMs = respawnMs + GRACE_PERIOD_MS;
+  const targetTs = Number(boss.targetTimestamp);
+  if (!Number.isFinite(targetTs) || targetTs <= 0) return false;
+  if (now < targetTs + GRACE_PERIOD_MS) return false;
+
+  const missedCycles = Math.floor((now - targetTs - GRACE_PERIOD_MS) / cycleMs) + 1;
+  boss.targetTimestamp = targetTs + missedCycles * cycleMs;
+  boss.name = boss.name || meta.name || boss.id;
+  boss.type = type;
+  boss.element = boss.element || meta.element || 'Neutral';
+  boss.map = boss.map || meta.map || 'Unknown';
+  return true;
+}
 
 // Validate VAPID keys
 if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
@@ -31,13 +75,22 @@ if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
 // Configure web-push
 webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
 
-// ---- In-memory storage (replace with Redis/DB for production) ----
-const subscriptions = new Map(); // cloudKey -> Set of subscriptions
-const schedules = new Map();     // cloudKey -> schedule array
+// ---- In-memory storage (persisted to data.json) ----
+const subscriptions = new Map();     // cloudKey -> Array of subscriptions (deduped by endpoint)
+const schedules = new Map();         // cloudKey -> schedule array
+const scheduleUpdatedAt = new Map(); // cloudKey -> epoch ms
 const sentNotifications = new Map(); // tag -> timestamp (for deduplication)
 
 // ---- Persistence helpers ----
 const DATA_FILE = join(__dirname, 'data.json');
+
+function dedupeSubscriptions(subs) {
+  const byEndpoint = new Map();
+  for (const s of subs || []) {
+    if (s && s.endpoint) byEndpoint.set(s.endpoint, s);
+  }
+  return Array.from(byEndpoint.values());
+}
 
 function loadData() {
   if (existsSync(DATA_FILE)) {
@@ -45,12 +98,23 @@ function loadData() {
       const data = JSON.parse(readFileSync(DATA_FILE, 'utf-8'));
       if (data.subscriptions) {
         Object.entries(data.subscriptions).forEach(([key, subs]) => {
-          subscriptions.set(key, new Set(subs));
+          subscriptions.set(key, dedupeSubscriptions(subs));
         });
       }
       if (data.schedules) {
         Object.entries(data.schedules).forEach(([key, sched]) => {
-          schedules.set(key, sched);
+          schedules.set(key, Array.isArray(sched) ? sched : []);
+        });
+      }
+      if (data.scheduleUpdatedAt) {
+        Object.entries(data.scheduleUpdatedAt).forEach(([key, ts]) => {
+          if (Number.isFinite(Number(ts))) scheduleUpdatedAt.set(key, Number(ts));
+        });
+      }
+      if (data.sentNotifications) {
+        const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+        Object.entries(data.sentNotifications).forEach(([tag, ts]) => {
+          if (Number(ts) >= cutoff) sentNotifications.set(tag, Number(ts));
         });
       }
       console.log('[Server] Loaded persisted data');
@@ -63,10 +127,10 @@ function loadData() {
 function saveData() {
   try {
     const data = {
-      subscriptions: Object.fromEntries(
-        Array.from(subscriptions.entries()).map(([k, v]) => [k, Array.from(v)])
-      ),
-      schedules: Object.fromEntries(schedules.entries())
+      subscriptions: Object.fromEntries(subscriptions.entries()),
+      schedules: Object.fromEntries(schedules.entries()),
+      scheduleUpdatedAt: Object.fromEntries(scheduleUpdatedAt.entries()),
+      sentNotifications: Object.fromEntries(sentNotifications.entries())
     };
     writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
   } catch (e) {
@@ -113,7 +177,7 @@ function buildNotification(boss, stage) {
   const { id, name, type, element, map, targetTimestamp } = boss;
   const timeStr = formatTimeRemaining(targetTimestamp);
   const spawnTime = new Date(targetTimestamp).toLocaleTimeString('id-ID', {
-    hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta'
+    hour: '2-digit', minute: '2-digit', timeZone: TIMEZONE
   });
 
   const stages = {
@@ -126,7 +190,7 @@ function buildNotification(boss, stage) {
 
   return {
     title: `[RO Yggdrasil] ${title}`,
-    body: `${body}\n📍 ${map} | ⚡ ${element} | ⏰ ${timeStr} | Spawn: ${spawnTime} WIB`,
+    body: `${body}\n📍 ${map} | ⚡ ${element} | ⏰ ${timeStr} | Spawn: ${spawnTime} ${TIMEZONE_LABEL}`,
     tag: generateNotificationTag(id, targetTimestamp, stage),
     data: {
       bossId: id,
@@ -136,10 +200,10 @@ function buildNotification(boss, stage) {
       map,
       targetTimestamp,
       stage,
-      url: '/' // relative to SW scope
+      url: './timer_mvp_mini_ro_yggdrasil_4.html'
     },
-    icon: '/icon-192.png',
-    badge: '/badge-72.png',
+    icon: './icon-192.svg',
+    badge: './badge-72.svg',
     vibrate: [200, 100, 200, 100, 200],
     actions: [
       { action: 'open', title: 'Buka Timer' },
@@ -153,13 +217,15 @@ function buildNotification(boss, stage) {
 // ---- Send push to all subscriptions for a cloudKey ----
 async function sendPushToSubscriptions(cloudKey, notification) {
   const subs = subscriptions.get(cloudKey);
-  if (!subs || subs.size === 0) {
+  if (!subs || subs.length === 0) {
     console.log(`[Push] No subscriptions for ${cloudKey}`);
     return { sent: 0, failed: 0 };
   }
 
   let sent = 0, failed = 0;
+  let removedAny = false;
   const payload = JSON.stringify(notification);
+  const expiredEndpoints = new Set();
 
   for (const sub of subs) {
     try {
@@ -170,94 +236,143 @@ async function sendPushToSubscriptions(cloudKey, notification) {
       // Remove invalid/expired subscriptions (410 Gone, 404 Not Found)
       if (e.statusCode === 410 || e.statusCode === 404) {
         console.log('[Push] Removing expired subscription');
-        subs.delete(sub);
+        expiredEndpoints.add(sub.endpoint);
+        removedAny = true;
       } else {
         console.error('[Push] Send failed:', e.message);
       }
     }
   }
 
-  saveData();
+  if (removedAny) {
+    subscriptions.set(cloudKey, subs.filter(s => !expiredEndpoints.has(s.endpoint)));
+    saveData();
+  }
   return { sent, failed };
 }
 
-// ---- Scheduler: runs every 15 seconds ----
+// ---- Scheduler: runs every 5 seconds ----
 async function checkAndSendNotifications() {
   const now = Date.now();
+  let dirty = false;
 
   for (const [cloudKey, schedule] of schedules.entries()) {
     for (const boss of schedule) {
-      if (boss.targetTimestamp <= now) continue; // Already spawned
+      // Auto-rollover boss yang sudah melewati grace period agar notifikasi terus berjalan saat web ditutup
+      if (advanceScheduleBoss(boss, now)) {
+        dirty = true;
+        console.log(`[Scheduler] Auto-advanced ${boss.name} (${cloudKey}) -> ${new Date(boss.targetTimestamp).toISOString()}`);
+      }
 
       const diffMs = boss.targetTimestamp - now;
       const diffSec = Math.floor(diffMs / 1000);
 
-      // Check 5 minutes (300s) window: 295-305s
-      if (diffSec >= 295 && diffSec <= 305) {
+      // Window dibuat lebih lebar dari interval scheduler (5s) agar tidak pernah terlewat
+      if (diffSec > 270 && diffSec <= 305) {
         const tag = generateNotificationTag(boss.id, boss.targetTimestamp, '5m');
         if (!hasBeenSent(tag)) {
           const notification = buildNotification(boss, '5m');
           const result = await sendPushToSubscriptions(cloudKey, notification);
           if (result.sent > 0) {
             markSent(tag);
+            dirty = true;
             console.log(`[Scheduler] Sent 5m notification for ${boss.name} (${cloudKey})`);
           }
         }
       }
 
-      // Check 2 minutes (120s) window: 115-125s
-      if (diffSec >= 115 && diffSec <= 125) {
+      if (diffSec > 90 && diffSec <= 125) {
         const tag = generateNotificationTag(boss.id, boss.targetTimestamp, '2m');
         if (!hasBeenSent(tag)) {
           const notification = buildNotification(boss, '2m');
           const result = await sendPushToSubscriptions(cloudKey, notification);
           if (result.sent > 0) {
             markSent(tag);
+            dirty = true;
             console.log(`[Scheduler] Sent 2m notification for ${boss.name} (${cloudKey})`);
           }
         }
       }
 
-      // Check spawn (0s) window: 0-10s
-      if (diffSec >= 0 && diffSec <= 10) {
+      if (diffSec >= -15 && diffSec <= 10) {
         const tag = generateNotificationTag(boss.id, boss.targetTimestamp, 'spawn');
         if (!hasBeenSent(tag)) {
           const notification = buildNotification(boss, 'spawn');
           const result = await sendPushToSubscriptions(cloudKey, notification);
           if (result.sent > 0) {
             markSent(tag);
+            dirty = true;
             console.log(`[Scheduler] Sent spawn notification for ${boss.name} (${cloudKey})`);
           }
         }
       }
     }
   }
+
+  if (dirty) saveData();
 }
 
-// Fetch schedule from GAS cloud (optional fallback)
-async function fetchScheduleFromCloud() {
+function parseTimestampMs(val) {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string') {
+    const parsed = Date.parse(val);
+    if (Number.isFinite(parsed)) return parsed;
+    const asNum = Number(val);
+    if (Number.isFinite(asNum)) return asNum;
+  }
+  return 0;
+}
+
+// Fetch schedule from GAS cloud so Railway stays in sync even when all web tabs are closed
+async function fetchScheduleFromCloud(cloudKey = CLOUD_KEY) {
   try {
-    const url = `${CLOUD_WEBAPP_URL}?key=${encodeURIComponent(CLOUD_KEY)}&_=${Date.now()}`;
-    const res = await fetch(url, { redirect: 'follow' });
+    const url = `${CLOUD_WEBAPP_URL}?key=${encodeURIComponent(cloudKey)}&_=${Date.now()}`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const res = await fetch(url, { redirect: 'follow', signal: controller.signal });
+    clearTimeout(timeoutId);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const text = await res.text();
-    const data = JSON.parse(text.replace(/^\/\*O_o\*\/\s*/, ''));
-    if (data?.data?.bosses) {
-      return data.data.bosses
-        .filter(b => b.targetTimestamp > Date.now())
-        .map(b => ({
-          id: b.id,
-          name: b.name, // Will need mapping from INITIAL_BOSSES or store name in cloud
-          type: b.type || 'MVP',
-          element: b.element || 'Neutral',
-          map: b.map || 'Unknown',
-          targetTimestamp: b.targetTimestamp
-        }));
-    }
+    const raw = JSON.parse(text.replace(/^\/\*O_o\*\/\s*/, '').trim());
+    if (raw && raw.ok === false) return null;
+    const payload = raw?.data ?? raw;
+    if (!payload || !Array.isArray(payload.bosses)) return null;
+
+    const updatedAt = Math.max(parseTimestampMs(raw?.updatedAt), parseTimestampMs(payload?.updatedAt));
+    const now = Date.now();
+    const schedule = payload.bosses.map(b => {
+      const meta = BOSS_META[b.id] || {};
+      const boss = {
+        id: b.id,
+        name: b.name || meta.name || b.id,
+        type: b.type || meta.type || 'MVP',
+        element: b.element || meta.element || 'Neutral',
+        map: b.map || meta.map || 'Unknown',
+        targetTimestamp: Number(b.targetTimestamp)
+      };
+      advanceScheduleBoss(boss, now);
+      return boss;
+    }).filter(b => Number.isFinite(b.targetTimestamp) && b.targetTimestamp > 0);
+
+    return { schedule, updatedAt };
   } catch (e) {
     console.warn('[Scheduler] Failed to fetch from cloud:', e.message);
+    return null;
   }
-  return null;
+}
+
+async function syncScheduleFromCloud(cloudKey = CLOUD_KEY) {
+  const result = await fetchScheduleFromCloud(cloudKey);
+  if (!result || result.schedule.length === 0) return false;
+  const existingUpdatedAt = scheduleUpdatedAt.get(cloudKey) || 0;
+  if (result.updatedAt && existingUpdatedAt && result.updatedAt < existingUpdatedAt) {
+    return false;
+  }
+  schedules.set(cloudKey, result.schedule);
+  if (result.updatedAt) scheduleUpdatedAt.set(cloudKey, result.updatedAt);
+  saveData();
+  console.log(`[CloudSync] Synced ${result.schedule.length} bosses from GAS for ${cloudKey}`);
+  return true;
 }
 
 // ---- Express App ----
@@ -269,7 +384,7 @@ app.use(express.json({ limit: '1mb' }));
 app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
-    subscriptions: Array.from(subscriptions.entries()).map(([k, v]) => ({ key: k, count: v.size })),
+    subscriptions: Array.from(subscriptions.entries()).map(([k, v]) => ({ key: k, count: v.length })),
     schedules: Array.from(schedules.entries()).map(([k, v]) => ({ key: k, count: v.length })),
     uptime: process.uptime()
   });
@@ -284,36 +399,47 @@ app.get('/api/vapid-public-key', (req, res) => {
 app.post('/api/subscribe', async (req, res) => {
   try {
     const { subscription, cloudKey } = req.body;
-    if (!subscription || !cloudKey) {
-      return res.status(400).json({ error: 'subscription and cloudKey required' });
+    if (!subscription || !subscription.endpoint || !cloudKey) {
+      return res.status(400).json({ error: 'subscription (with endpoint) and cloudKey required' });
     }
 
     const key = cloudKey || CLOUD_KEY;
-    if (!subscriptions.has(key)) subscriptions.set(key, new Set());
-
-    // Check if already exists (by endpoint)
-    const existing = Array.from(subscriptions.get(key)).find(s => s.endpoint === subscription.endpoint);
-    if (!existing) {
-      subscriptions.get(key).add(subscription);
-      saveData();
-      console.log(`[Subscribe] New subscription for ${key} (total: ${subscriptions.get(key).size})`);
+    const list = subscriptions.get(key) || [];
+    const existingIdx = list.findIndex(s => s.endpoint === subscription.endpoint);
+    if (existingIdx >= 0) {
+      list[existingIdx] = subscription;
+    } else {
+      list.push(subscription);
+      console.log(`[Subscribe] New subscription for ${key} (total: ${list.length})`);
     }
+    subscriptions.set(key, list);
+    saveData();
 
-    res.json({ success: true, count: subscriptions.get(key).size });
+    res.json({ success: true, count: list.length });
   } catch (e) {
     console.error('[Subscribe] Error:', e);
     res.status(500).json({ error: e.message });
   }
 });
 
-// Unsubscribe endpoint
+// Unsubscribe endpoint (hapus hanya device yang diminta, bukan semua subscriber)
 app.delete('/api/subscribe', async (req, res) => {
   try {
-    const { cloudKey } = req.body;
+    const { cloudKey, endpoint, all } = req.body || {};
     const key = cloudKey || CLOUD_KEY;
-    subscriptions.delete(key);
+    const list = subscriptions.get(key) || [];
+    if (all === true) {
+      subscriptions.delete(key);
+    } else if (endpoint) {
+      const next = list.filter(s => s.endpoint !== endpoint);
+      subscriptions.set(key, next);
+      console.log(`[Unsubscribe] Removed 1 subscription for ${key} (remaining: ${next.length})`);
+    } else {
+      return res.status(400).json({ error: 'endpoint required (or all: true)' });
+    }
     saveData();
-    res.json({ success: true });
+    const remaining = (subscriptions.get(key) || []).length;
+    res.json({ success: true, count: remaining });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -322,15 +448,31 @@ app.delete('/api/subscribe', async (req, res) => {
 // Receive schedule from frontend
 app.post('/api/schedule', async (req, res) => {
   try {
-    const { cloudKey, schedule } = req.body;
+    const { cloudKey, schedule, updatedAt } = req.body;
     const key = cloudKey || CLOUD_KEY;
     if (!Array.isArray(schedule)) {
       return res.status(400).json({ error: 'schedule must be an array' });
     }
-    schedules.set(key, schedule);
+    const now = Date.now();
+    const normalized = schedule.map(b => {
+      const meta = BOSS_META[b.id] || {};
+      const boss = {
+        id: b.id,
+        name: b.name || meta.name || b.id,
+        type: b.type || meta.type || 'MVP',
+        element: b.element || meta.element || 'Neutral',
+        map: b.map || meta.map || 'Unknown',
+        targetTimestamp: Number(b.targetTimestamp)
+      };
+      advanceScheduleBoss(boss, now);
+      return boss;
+    }).filter(b => Number.isFinite(b.targetTimestamp) && b.targetTimestamp > 0);
+
+    schedules.set(key, normalized);
+    scheduleUpdatedAt.set(key, parseTimestampMs(updatedAt) || now);
     saveData();
-    console.log(`[Schedule] Updated for ${key}: ${schedule.length} bosses`);
-    res.json({ success: true, count: schedule.length });
+    console.log(`[Schedule] Updated for ${key}: ${normalized.length} bosses`);
+    res.json({ success: true, count: normalized.length });
   } catch (e) {
     console.error('[Schedule] Error:', e);
     res.status(500).json({ error: e.message });
@@ -370,8 +512,8 @@ app.get('/api/schedule/:cloudKey?', (req, res) => {
 // Get subscriptions count
 app.get('/api/subscriptions/:cloudKey?', (req, res) => {
   const key = req.params.cloudKey || CLOUD_KEY;
-  const subs = subscriptions.get(key) || new Set();
-  res.json({ cloudKey: key, count: subs.size });
+  const subs = subscriptions.get(key) || [];
+  res.json({ cloudKey: key, count: subs.length });
 });
 
 // Start server
@@ -392,13 +534,18 @@ app.listen(PORT, () => {
 ║  GET  /api/schedule              - Get current schedule  ║
 ║  POST /api/test-push             - Send test notification║
 ║                                                          ║
-║  Scheduler: Every 15s checking 5m/2m/spawn windows      ║
+║  Scheduler: Every 5s checking 5m/2m/spawn windows        ║
+║  Cloud Sync: Every 2m pulling from GAS                   ║
 ╚══════════════════════════════════════════════════════════╝
   `);
 
-  // Start scheduler (every 15 seconds)
-  setInterval(checkAndSendNotifications, 15000);
-  console.log('[Scheduler] Started (15s interval)');
+  // Sinkronisasi awal dari GAS & jadwal berkala agar tetap akurat meski web ditutup
+  syncScheduleFromCloud(CLOUD_KEY);
+  setInterval(() => syncScheduleFromCloud(CLOUD_KEY), CLOUD_SYNC_INTERVAL_MS);
+
+  // Start scheduler (every 5 seconds)
+  setInterval(checkAndSendNotifications, SCHEDULER_INTERVAL_MS);
+  console.log('[Scheduler] Started (5s interval) + Cloud sync (2m interval)');
 });
 
 // Graceful shutdown
