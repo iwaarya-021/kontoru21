@@ -1,8 +1,41 @@
 // Service Worker for RO Yggdrasil Timer - Web Push Notifications
 // Handles push events, notification display, and notification clicks
 
-const CACHE_NAME = 'roy-timer-v2';
-let appUrl = './timer_mvp_mini_ro_yggdrasil_4.html'; // Overridden by client via SET_APP_URL
+const CACHE_NAME = 'roy-timer-v3';
+let appUrl = null; // Optional same-origin override set by client via SET_APP_URL
+
+function getScopeBaseUrl() {
+  return self.registration?.scope || `${self.location.origin}/`;
+}
+
+function getSafeAppBaseUrl() {
+  if (appUrl) {
+    try {
+      const parsed = new URL(appUrl, self.location.origin);
+      if (parsed.origin === self.location.origin) {
+        return parsed.origin + parsed.pathname;
+      }
+    } catch (e) {}
+  }
+  return getScopeBaseUrl();
+}
+
+function isTimerClientUrl(rawUrl) {
+  try {
+    const clientUrl = new URL(rawUrl);
+    if (clientUrl.origin !== self.location.origin) return false;
+    const scopePath = new URL(getScopeBaseUrl()).pathname;
+    const basePath = new URL(getSafeAppBaseUrl()).pathname;
+    return (
+      clientUrl.pathname === '/' ||
+      clientUrl.pathname === scopePath ||
+      clientUrl.pathname === basePath ||
+      clientUrl.pathname.includes('timer_mvp_mini_ro_yggdrasil')
+    );
+  } catch (e) {
+    return false;
+  }
+}
 
 // Install event - cache basic assets
 self.addEventListener('install', (event) => {
@@ -63,20 +96,21 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true })
       .then((clientList) => {
-        // Try to find existing timer tab
+        // Try to find existing timer tab on the same origin
         for (const client of clientList) {
-          if ((client.url.includes('timer_mvp_mini_ro_yggdrasil') || client.url.startsWith(appUrl)) && 'focus' in client) {
-            // Post message to navigate to specific boss if data provided
+          if (isTimerClientUrl(client.url) && 'focus' in client) {
             if (data.bossId) {
               client.postMessage({ type: 'NAVIGATE_TO_BOSS', bossId: data.bossId });
             }
             return client.focus();
           }
         }
-        // No existing tab - open new one
-        const base = appUrl || './timer_mvp_mini_ro_yggdrasil_4.html';
-        const url = data.bossId ? `${base}?boss=${encodeURIComponent(data.bossId)}` : base;
-        return clients.openWindow(url);
+        // No existing tab - open new one using registration scope (works with Netlify root _redirects)
+        const target = new URL(getSafeAppBaseUrl(), self.location.origin);
+        if (data.bossId) {
+          target.searchParams.set('boss', String(data.bossId));
+        }
+        return clients.openWindow(target.toString());
       })
   );
 });
@@ -101,6 +135,11 @@ async function syncSchedule() {
 // Message from client (e.g., to update SW config)
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'SET_APP_URL' && typeof event.data.url === 'string') {
-    appUrl = event.data.url.split('?')[0].split('#')[0];
+    try {
+      const parsed = new URL(event.data.url, self.location.origin);
+      if (parsed.origin === self.location.origin) {
+        appUrl = parsed.origin + parsed.pathname;
+      }
+    } catch (e) {}
   }
 });

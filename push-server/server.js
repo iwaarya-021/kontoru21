@@ -258,64 +258,81 @@ async function sendPushToSubscriptions(cloudKey, notification) {
 }
 
 // ---- Scheduler: runs every 5 seconds ----
+const FAILED_RETRY_BACKOFF_MS = 15000; // hindari retry badai tiap 5s bila semua endpoint gagal
+const NOTIFICATION_WINDOWS = [
+  { stage: '5m',    matches: (diffSec) => diffSec > 270 && diffSec <= 305 },
+  { stage: '2m',    matches: (diffSec) => diffSec > 90 && diffSec <= 125 },
+  { stage: 'spawn', matches: (diffSec) => diffSec >= -15 && diffSec <= 10 }
+];
+let isCheckingNotifications = false;
+const inFlightTags = new Set();
+const failedBackoffUntil = new Map(); // tag -> epoch ms
+
+function isInFailedBackoff(tag, now) {
+  const retryAt = failedBackoffUntil.get(tag);
+  if (!retryAt) return false;
+  if (now >= retryAt) {
+    failedBackoffUntil.delete(tag);
+    return false;
+  }
+  return true;
+}
+
+function recordFailedBackoff(tag, now) {
+  failedBackoffUntil.set(tag, now + FAILED_RETRY_BACKOFF_MS);
+  if (failedBackoffUntil.size > 200) {
+    for (const [k, retryAt] of failedBackoffUntil.entries()) {
+      if (now >= retryAt) failedBackoffUntil.delete(k);
+    }
+  }
+}
+
 async function checkAndSendNotifications() {
+  if (isCheckingNotifications) return;
+  isCheckingNotifications = true;
   const now = Date.now();
   let dirty = false;
 
-  for (const [cloudKey, schedule] of schedules.entries()) {
-    for (const boss of schedule) {
-      // Auto-rollover boss yang sudah melewati grace period agar notifikasi terus berjalan saat web ditutup
-      if (advanceScheduleBoss(boss, now)) {
-        dirty = true;
-        console.log(`[Scheduler] Auto-advanced ${boss.name} (${cloudKey}) -> ${new Date(boss.targetTimestamp).toISOString()}`);
-      }
-
-      const diffMs = boss.targetTimestamp - now;
-      const diffSec = Math.floor(diffMs / 1000);
-
-      // Window dibuat lebih lebar dari interval scheduler (5s) agar tidak pernah terlewat
-      if (diffSec > 270 && diffSec <= 305) {
-        const tag = generateNotificationTag(boss.id, boss.targetTimestamp, '5m');
-        if (!hasBeenSent(tag)) {
-          const notification = buildNotification(boss, '5m');
-          const result = await sendPushToSubscriptions(cloudKey, notification);
-          if (result.sent > 0) {
-            markSent(tag);
-            dirty = true;
-            console.log(`[Scheduler] Sent 5m notification for ${boss.name} (${cloudKey})`);
-          }
+  try {
+    for (const [cloudKey, schedule] of schedules.entries()) {
+      for (const boss of schedule) {
+        // Auto-rollover boss yang sudah melewati grace period agar notifikasi terus berjalan saat web ditutup
+        if (advanceScheduleBoss(boss, now)) {
+          dirty = true;
+          console.log(`[Scheduler] Auto-advanced ${boss.name} (${cloudKey}) -> ${new Date(boss.targetTimestamp).toISOString()}`);
         }
-      }
 
-      if (diffSec > 90 && diffSec <= 125) {
-        const tag = generateNotificationTag(boss.id, boss.targetTimestamp, '2m');
-        if (!hasBeenSent(tag)) {
-          const notification = buildNotification(boss, '2m');
-          const result = await sendPushToSubscriptions(cloudKey, notification);
-          if (result.sent > 0) {
-            markSent(tag);
-            dirty = true;
-            console.log(`[Scheduler] Sent 2m notification for ${boss.name} (${cloudKey})`);
-          }
-        }
-      }
+        const diffMs = boss.targetTimestamp - now;
+        const diffSec = Math.floor(diffMs / 1000);
 
-      if (diffSec >= -15 && diffSec <= 10) {
-        const tag = generateNotificationTag(boss.id, boss.targetTimestamp, 'spawn');
-        if (!hasBeenSent(tag)) {
-          const notification = buildNotification(boss, 'spawn');
-          const result = await sendPushToSubscriptions(cloudKey, notification);
-          if (result.sent > 0) {
-            markSent(tag);
-            dirty = true;
-            console.log(`[Scheduler] Sent spawn notification for ${boss.name} (${cloudKey})`);
+        // Window dibuat lebih lebar dari interval scheduler (5s) agar tidak pernah terlewat
+        for (const { stage, matches } of NOTIFICATION_WINDOWS) {
+          if (!matches(diffSec)) continue;
+          const tag = generateNotificationTag(boss.id, boss.targetTimestamp, stage);
+          if (hasBeenSent(tag) || inFlightTags.has(tag) || isInFailedBackoff(tag, Date.now())) continue;
+
+          inFlightTags.add(tag);
+          try {
+            const notification = buildNotification(boss, stage);
+            const result = await sendPushToSubscriptions(cloudKey, notification);
+            if (result.sent > 0) {
+              markSent(tag);
+              failedBackoffUntil.delete(tag);
+              dirty = true;
+              console.log(`[Scheduler] Sent ${stage} notification for ${boss.name} (${cloudKey})`);
+            } else if (result.failed > 0) {
+              recordFailedBackoff(tag, Date.now());
+            }
+          } finally {
+            inFlightTags.delete(tag);
           }
         }
       }
     }
+  } finally {
+    if (dirty) saveData();
+    isCheckingNotifications = false;
   }
-
-  if (dirty) saveData();
 }
 
 function parseTimestampMs(val) {
@@ -459,6 +476,19 @@ app.post('/api/schedule', async (req, res) => {
     if (!Array.isArray(schedule)) {
       return res.status(400).json({ error: 'schedule must be an array' });
     }
+    const incomingUpdatedAt = parseTimestampMs(updatedAt);
+    const existingUpdatedAt = scheduleUpdatedAt.get(key) || 0;
+    if (existingUpdatedAt > 0 && incomingUpdatedAt < existingUpdatedAt) {
+      const reason = incomingUpdatedAt === 0 ? 'missing_updated_at' : 'stale';
+      console.log(`[Schedule] Ignored ${reason} update for ${key}: ${incomingUpdatedAt} < ${existingUpdatedAt}`);
+      return res.json({
+        success: true,
+        skipped: true,
+        reason,
+        updatedAt: existingUpdatedAt,
+        count: (schedules.get(key) || []).length
+      });
+    }
     const now = Date.now();
     const normalized = schedule.map(b => {
       const meta = BOSS_META[b.id] || {};
@@ -475,10 +505,10 @@ app.post('/api/schedule', async (req, res) => {
     }).filter(b => Number.isFinite(b.targetTimestamp) && b.targetTimestamp > 0);
 
     schedules.set(key, normalized);
-    scheduleUpdatedAt.set(key, parseTimestampMs(updatedAt) || now);
+    if (incomingUpdatedAt) scheduleUpdatedAt.set(key, incomingUpdatedAt);
     saveData();
     console.log(`[Schedule] Updated for ${key}: ${normalized.length} bosses`);
-    res.json({ success: true, count: normalized.length });
+    res.json({ success: true, count: normalized.length, updatedAt: scheduleUpdatedAt.get(key) || 0 });
   } catch (e) {
     console.error('[Schedule] Error:', e);
     res.status(500).json({ error: e.message });

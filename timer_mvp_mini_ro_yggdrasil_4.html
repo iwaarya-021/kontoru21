@@ -34,6 +34,11 @@
     }
     .spawn-active { animation: pulse-border 2s infinite; }
     .countdown-critical { animation: countdown-alert 0.85s infinite; }
+    @keyframes boss-highlight-ring {
+      0%, 100% { box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.85), 0 0 18px 2px rgba(139, 92, 246, 0.45); }
+      50% { box-shadow: 0 0 0 3px rgba(196, 181, 253, 1), 0 0 26px 5px rgba(139, 92, 246, 0.65); }
+    }
+    .boss-highlight { animation: boss-highlight-ring 0.9s ease-in-out infinite; }
     .sync-syncing { animation: sync-pulse 1s infinite; }
     .animate-spin { animation: spin 1s linear infinite; }
     .sync-badge, .push-badge {
@@ -384,6 +389,9 @@
     let uploadingAvatarBossId = null;
     let sharedAudioCtx = null;
     let lastCountdownAlarmSec = null;
+    let highlightedBossId = null;
+    let highlightUntil = 0;
+    let pendingNavigateBossId = new URLSearchParams(window.location.search).get('boss');
     const notified5MinIds = new Set();
     const notified2MinIds = new Set();
     const notifiedSpawnIds = new Set();
@@ -427,6 +435,16 @@
           startRenderLoop();
           startAutoSyncPolling();
           updateSoundButtonUI();
+          if (pendingNavigateBossId) {
+            const targetBossId = pendingNavigateBossId;
+            pendingNavigateBossId = null;
+            navigateToBoss(targetBossId);
+            try {
+              const cleanUrl = new URL(window.location.href);
+              cleanUrl.searchParams.delete('boss');
+              window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+            } catch (e) {}
+          }
           await restorePushState();
         } else {
           showOfflineScreen('Tidak dapat terhubung ke server Cloud (Google Apps Script). Pastikan koneksi internet aktif lalu coba lagi.');
@@ -634,7 +652,7 @@
         lastCloudUpdatedAt = Math.max(lastCloudUpdatedAt, payload.updatedAt);
         console.log("[Cloud] Push OK:", result, "| duration:", window.lastPushDuration.toFixed(0) + "ms");
         updateSyncBadge("connected", `Cloud: Tersinkron ${new Date(window.lastSyncedAt).toLocaleTimeString()}`);
-        notifyPushServerSchedule();
+        notifyPushServerSchedule(false, payload.updatedAt);
         pushedOk = true;
       } catch (e) {
         window.lastPushDuration = performance.now() - pushStart;
@@ -705,7 +723,7 @@
       const metaUpdatedAt = cloudData._meta?.updatedAt || 0;
       if (metaUpdatedAt > lastCloudUpdatedAt) lastCloudUpdatedAt = metaUpdatedAt;
       if (cloudData.soundEnabled !== undefined) soundEnabled = Boolean(cloudData.soundEnabled);
-      notifyPushServerSchedule();
+      notifyPushServerSchedule(false, metaUpdatedAt);
       return anyCycled;
     }
 
@@ -766,10 +784,24 @@
     async function performAutoSync() {
       if (!canAutoSyncNow()) return false;
       lastAutoSyncAt = Date.now();
+      const localChangeSnapshot = lastLocalChangeAt;
       try {
         const cloudData = await fetchFromCloud();
         if (!cloudData) {
           if (!navigator.onLine) showOfflineScreen('Koneksi internet terputus.');
+          return false;
+        }
+        // Cek ulang setelah fetch selesai agar perubahan lokal yang terjadi
+        // selama request berlangsung tidak tertimpa snapshot cloud lama
+        if (
+          !isOnlineReady ||
+          !navigator.onLine ||
+          isSyncing ||
+          pendingSync ||
+          cloudPushTimer ||
+          lastLocalChangeAt !== localChangeSnapshot
+        ) {
+          console.log("[AutoSync] Skip snapshot: local state changed during fetch");
           return false;
         }
         // Jangan timpa state lokal dengan snapshot cloud yang lebih lama
@@ -969,7 +1001,7 @@
       }
     }
 
-    function notifyPushServerSchedule(force = false) {
+    function notifyPushServerSchedule(force = false, sourceUpdatedAt = lastCloudUpdatedAt) {
       if (!pushEnabled || !navigator.onLine) return;
       const schedule = bosses
         .filter(b => b.targetTimestamp > Date.now() - GRACE_PERIOD_MS)
@@ -977,13 +1009,14 @@
       const hash = JSON.stringify(schedule.map(s => [s.id, s.targetTimestamp]));
       if (!force && hash === lastScheduleHash) return;
       lastScheduleHash = hash;
+      const effectiveUpdatedAt = parseTimestampMs(sourceUpdatedAt === undefined ? lastCloudUpdatedAt : sourceUpdatedAt);
       fetch(`${PUSH_SERVER_URL}/api/schedule`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           cloudKey: CLOUD_KEY,
           schedule,
-          updatedAt: Date.now()
+          updatedAt: effectiveUpdatedAt
         })
       }).catch(err => console.warn('[Push] Schedule notify failed (non-blocking):', err.message));
     }
@@ -1397,6 +1430,10 @@
           notifiedSpawnIds.add(boss.id); playChime();
         }
 
+        if (highlightedBossId === boss.id && now < highlightUntil) {
+          cardClass += " boss-highlight border-violet-400";
+        }
+
         const elemStyle = ELEMENT_STYLES[boss.element] || ELEMENT_STYLES.Neutral;
         const typeBadgeClass = isMVP
           ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
@@ -1411,7 +1448,7 @@
         const countButton = count > 0 ? `<button type="button" onclick="resetCount('${boss.id}')" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40 hover:bg-purple-500 hover:text-white active:scale-95 transition" title="Reset hitungan kill">Reset Count</button>` : "";
 
         return `
-          <article class="${cardClass}">
+          <article data-boss-id="${boss.id}" class="${cardClass}">
             <div class="flex items-start sm:items-center gap-3 min-w-0">
               <button type="button" onclick="triggerAvatarUpload('${boss.id}')" class="relative shrink-0 w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-xl overflow-hidden border-2 ${isMVP ? 'border-amber-500/50' : 'border-sky-500/50'} shadow-md group focus:outline-none" title="Klik untuk ganti foto ${boss.name}">
                 ${avatarContent}
@@ -1447,6 +1484,41 @@
           </article>
         `;
       }).join("");
+    }
+
+    // ========== NAVIGATE FROM PUSH NOTIFICATION ==========
+    function navigateToBoss(bossId) {
+      const normalizedId = String(bossId || '').trim();
+      const target = INITIAL_BOSSES.find(b => b.id === normalizedId);
+      if (!target) return;
+      if (!isOnlineReady || !bosses.length) {
+        pendingNavigateBossId = normalizedId;
+        return;
+      }
+      if (currentFilter !== "ALL" && target.type !== currentFilter) {
+        setFilter("ALL");
+      }
+      highlightedBossId = normalizedId;
+      highlightUntil = Date.now() + 4500;
+      renderList();
+      const card = document.querySelector(`[data-boss-id="${normalizedId}"]`);
+      if (card && typeof card.scrollIntoView === 'function') {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      setTimeout(() => {
+        if (highlightedBossId === normalizedId && Date.now() >= highlightUntil) {
+          highlightedBossId = null;
+          renderList();
+        }
+      }, 4600);
+    }
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        if (event.data?.type === 'NAVIGATE_TO_BOSS' && event.data.bossId) {
+          navigateToBoss(event.data.bossId);
+        }
+      });
     }
 
     // ========== INIT ==========
