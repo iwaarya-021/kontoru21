@@ -227,9 +227,14 @@ async function sendPushToSubscriptions(cloudKey, notification) {
   const payload = JSON.stringify(notification);
   const expiredEndpoints = new Set();
 
+  const pushOptions = {
+    urgency: 'high',
+    TTL: 120
+  };
+
   for (const sub of subs) {
     try {
-      await webpush.sendNotification(sub, payload);
+      await webpush.sendNotification(sub, payload, pushOptions);
       sent++;
     } catch (e) {
       failed++;
