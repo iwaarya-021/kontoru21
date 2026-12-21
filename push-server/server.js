@@ -4,7 +4,8 @@
 import express from 'express';
 import cors from 'cors';
 import webpush from 'web-push';
-import { readFileSync, writeFileSync, existsSync } from 'fs';
+import { readFileSync, writeFileSync, existsSync, renameSync, unlinkSync, mkdirSync } from 'fs';
+import { timingSafeEqual } from 'crypto';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
@@ -25,6 +26,23 @@ const TIMEZONE_LABEL = process.env.TIMEZONE_LABEL || (TIMEZONE === 'Asia/Makassa
 const GRACE_PERIOD_MS = 5 * 60 * 1000; // 5 menit grace window setelah spawn
 const SCHEDULER_INTERVAL_MS = 5000;    // cek tiap 5 detik (lebih rapat dari lebar window)
 const CLOUD_SYNC_INTERVAL_MS = 120000; // tarik ulang jadwal dari GAS tiap 2 menit
+const ADMIN_TOKEN = (process.env.ADMIN_TOKEN || '').trim();
+const WRITE_TOKEN = (process.env.WRITE_TOKEN || '').trim();
+const MAX_SUBSCRIPTIONS_PER_KEY = Math.max(1, Number(process.env.MAX_SUBSCRIPTIONS_PER_KEY) || 50);
+const MAX_SCHEDULE_ITEMS = 100;
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://royggmvpminitimer.netlify.app',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'http://localhost:5500',
+  'http://127.0.0.1:5500'
+];
+const ALLOWED_ORIGINS = new Set(
+  (process.env.ALLOWED_ORIGINS
+    ? process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim()).filter(Boolean)
+    : DEFAULT_ALLOWED_ORIGINS
+  ).map(o => o.replace(/\/+$/, ''))
+);
 
 // Metadata boss agar server tetap bisa menyusun notifikasi & auto-rollover saat web ditutup
 const BOSS_META = {
@@ -74,6 +92,9 @@ if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
 
 // Configure web-push
 webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+if (/example\.com/i.test(VAPID_SUBJECT)) {
+  console.warn('[Config] WARNING: VAPID_SUBJECT still uses example.com placeholder — set a real mailto: or https:// in Railway Variables!');
+}
 
 // ---- In-memory storage (persisted to data.json) ----
 const subscriptions = new Map();     // cloudKey -> Array of subscriptions (deduped by endpoint)
@@ -82,7 +103,9 @@ const scheduleUpdatedAt = new Map(); // cloudKey -> epoch ms
 const sentNotifications = new Map(); // tag -> timestamp (for deduplication)
 
 // ---- Persistence helpers ----
-const DATA_FILE = join(__dirname, 'data.json');
+const DATA_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || __dirname;
+const DATA_FILE = process.env.DATA_FILE || join(DATA_DIR, 'data.json');
+const USING_VOLUME_PATH = Boolean(process.env.DATA_DIR || process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH);
 
 function dedupeSubscriptions(subs) {
   const byEndpoint = new Map();
@@ -93,6 +116,7 @@ function dedupeSubscriptions(subs) {
 }
 
 function loadData() {
+  console.log(`[Persistence] Data file: ${DATA_FILE} (persistent path configured: ${USING_VOLUME_PATH ? 'yes' : 'no'})`);
   if (existsSync(DATA_FILE)) {
     try {
       const data = JSON.parse(readFileSync(DATA_FILE, 'utf-8'));
@@ -125,15 +149,21 @@ function loadData() {
 }
 
 function saveData() {
+  const tmpFile = `${DATA_FILE}.${process.pid}.tmp`;
   try {
+    mkdirSync(dirname(DATA_FILE), { recursive: true });
     const data = {
       subscriptions: Object.fromEntries(subscriptions.entries()),
       schedules: Object.fromEntries(schedules.entries()),
       scheduleUpdatedAt: Object.fromEntries(scheduleUpdatedAt.entries()),
       sentNotifications: Object.fromEntries(sentNotifications.entries())
     };
-    writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+    writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf-8');
+    renameSync(tmpFile, DATA_FILE);
   } catch (e) {
+    try {
+      if (existsSync(tmpFile)) unlinkSync(tmpFile);
+    } catch (_) {}
     console.error('[Server] Failed to save data:', e.message);
   }
 }
@@ -398,17 +428,109 @@ async function syncScheduleFromCloud(cloudKey = CLOUD_KEY) {
   return true;
 }
 
+// ---- Security & validation helpers ----
+const CLOUD_KEY_PATTERN = /^[a-zA-Z0-9_-]{3,64}$/;
+
+function isValidCloudKey(key) {
+  return typeof key === 'string' && CLOUD_KEY_PATTERN.test(key);
+}
+
+function validateSubscription(sub) {
+  if (!sub || typeof sub !== 'object') return null;
+  if (typeof sub.endpoint !== 'string' || sub.endpoint.length > 1024) return null;
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(sub.endpoint);
+  } catch (e) {
+    return null;
+  }
+  if (parsedUrl.protocol !== 'https:') return null;
+  if (!sub.keys || typeof sub.keys !== 'object') return null;
+  if (typeof sub.keys.p256dh !== 'string' || !sub.keys.p256dh || sub.keys.p256dh.length > 256) return null;
+  if (typeof sub.keys.auth !== 'string' || !sub.keys.auth || sub.keys.auth.length > 256) return null;
+  const clean = {
+    endpoint: sub.endpoint,
+    keys: {
+      p256dh: sub.keys.p256dh,
+      auth: sub.keys.auth
+    }
+  };
+  if (sub.expirationTime === null || (typeof sub.expirationTime === 'number' && Number.isFinite(sub.expirationTime))) {
+    clean.expirationTime = sub.expirationTime;
+  }
+  return clean;
+}
+
+function extractRequestToken(req) {
+  const headerToken = req.get('x-api-token');
+  if (headerToken) return headerToken.trim();
+  const authHeader = req.get('authorization') || '';
+  if (/^Bearer\s+/i.test(authHeader)) return authHeader.replace(/^Bearer\s+/i, '').trim();
+  return '';
+}
+
+function tokensMatch(provided, expected) {
+  if (!provided || !expected) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+function createRateLimiter(maxRequests, windowMs = 60000) {
+  const buckets = new Map();
+  return (req, res, next) => {
+    const now = Date.now();
+    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+    let entry = buckets.get(ip);
+    if (!entry || now >= entry.resetAt) {
+      entry = { count: 0, resetAt: now + windowMs };
+      buckets.set(ip, entry);
+    }
+    entry.count++;
+    if (buckets.size > 1000) {
+      for (const [k, v] of buckets.entries()) {
+        if (now >= v.resetAt) buckets.delete(k);
+      }
+    }
+    if (entry.count > maxRequests) {
+      return res.status(429).json({ error: 'Too many requests, please try again later' });
+    }
+    next();
+  };
+}
+
+const subscribeRateLimit = createRateLimiter(20, 60000);
+const scheduleRateLimit = createRateLimiter(60, 60000);
+const adminRateLimit = createRateLimiter(10, 60000);
+
 // ---- Express App ----
 const app = express();
-app.use(cors());
+app.set('trust proxy', 1);
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin) return callback(null, true);
+    const normalized = origin.replace(/\/+$/, '');
+    return callback(null, ALLOWED_ORIGINS.has(normalized));
+  },
+  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'X-API-Token', 'Authorization']
+}));
 app.use(express.json({ limit: '1mb' }));
 
-// Health check
+// Health check (tanpa membocorkan daftar nama cloudKey)
 app.get('/health', (req, res) => {
+  let totalSubscriptions = 0;
+  for (const list of subscriptions.values()) totalSubscriptions += list.length;
+  let totalBosses = 0;
+  for (const sched of schedules.values()) totalBosses += sched.length;
   res.json({
     status: 'ok',
-    subscriptions: Array.from(subscriptions.entries()).map(([k, v]) => ({ key: k, count: v.length })),
-    schedules: Array.from(schedules.entries()).map(([k, v]) => ({ key: k, count: v.length })),
+    subscriptionKeys: subscriptions.size,
+    totalSubscriptions,
+    scheduleKeys: schedules.size,
+    totalBosses,
+    persistence: USING_VOLUME_PATH ? 'volume' : 'local',
     uptime: process.uptime()
   });
 });
@@ -419,23 +541,29 @@ app.get('/api/vapid-public-key', (req, res) => {
 });
 
 // Subscribe endpoint
-app.post('/api/subscribe', async (req, res) => {
+app.post('/api/subscribe', subscribeRateLimit, async (req, res) => {
   try {
-    const { subscription, cloudKey } = req.body;
-    if (!subscription || !subscription.endpoint || !cloudKey) {
-      return res.status(400).json({ error: 'subscription (with endpoint) and cloudKey required' });
+    const { subscription, cloudKey } = req.body || {};
+    if (!isValidCloudKey(cloudKey)) {
+      return res.status(400).json({ error: 'Invalid or missing cloudKey' });
+    }
+    const cleanSub = validateSubscription(subscription);
+    if (!cleanSub) {
+      return res.status(400).json({ error: 'Invalid subscription (https endpoint and keys.p256dh/auth required)' });
     }
 
-    const key = cloudKey || CLOUD_KEY;
-    const list = subscriptions.get(key) || [];
-    const existingIdx = list.findIndex(s => s.endpoint === subscription.endpoint);
+    const list = subscriptions.get(cloudKey) || [];
+    const existingIdx = list.findIndex(s => s.endpoint === cleanSub.endpoint);
     if (existingIdx >= 0) {
-      list[existingIdx] = subscription;
+      list[existingIdx] = cleanSub;
     } else {
-      list.push(subscription);
-      console.log(`[Subscribe] New subscription for ${key} (total: ${list.length})`);
+      if (list.length >= MAX_SUBSCRIPTIONS_PER_KEY) {
+        return res.status(429).json({ error: 'Subscription limit reached for this key' });
+      }
+      list.push(cleanSub);
+      console.log(`[Subscribe] New subscription for ${cloudKey} (total: ${list.length})`);
     }
-    subscriptions.set(key, list);
+    subscriptions.set(cloudKey, list);
     saveData();
 
     res.json({ success: true, count: list.length });
@@ -445,20 +573,26 @@ app.post('/api/subscribe', async (req, res) => {
   }
 });
 
-// Unsubscribe endpoint (hapus hanya device yang diminta, bukan semua subscriber)
-app.delete('/api/subscribe', async (req, res) => {
+// Unsubscribe endpoint (hapus hanya device yang diminta; all: true wajib ADMIN_TOKEN)
+app.delete('/api/subscribe', subscribeRateLimit, async (req, res) => {
   try {
     const { cloudKey, endpoint, all } = req.body || {};
-    const key = cloudKey || CLOUD_KEY;
+    const key = cloudKey === undefined ? CLOUD_KEY : cloudKey;
+    if (!isValidCloudKey(key)) {
+      return res.status(400).json({ error: 'Invalid cloudKey' });
+    }
     const list = subscriptions.get(key) || [];
     if (all === true) {
+      if (!ADMIN_TOKEN || !tokensMatch(extractRequestToken(req), ADMIN_TOKEN)) {
+        return res.status(403).json({ error: 'Valid ADMIN_TOKEN required to delete all subscriptions' });
+      }
       subscriptions.delete(key);
-    } else if (endpoint) {
+    } else if (typeof endpoint === 'string' && endpoint.length > 0 && endpoint.length <= 1024) {
       const next = list.filter(s => s.endpoint !== endpoint);
       subscriptions.set(key, next);
       console.log(`[Unsubscribe] Removed 1 subscription for ${key} (remaining: ${next.length})`);
     } else {
-      return res.status(400).json({ error: 'endpoint required (or all: true)' });
+      return res.status(400).json({ error: 'endpoint required' });
     }
     saveData();
     const remaining = (subscriptions.get(key) || []).length;
@@ -469,12 +603,18 @@ app.delete('/api/subscribe', async (req, res) => {
 });
 
 // Receive schedule from frontend
-app.post('/api/schedule', async (req, res) => {
+app.post('/api/schedule', scheduleRateLimit, async (req, res) => {
   try {
-    const { cloudKey, schedule, updatedAt } = req.body;
-    const key = cloudKey || CLOUD_KEY;
-    if (!Array.isArray(schedule)) {
-      return res.status(400).json({ error: 'schedule must be an array' });
+    if (WRITE_TOKEN && !tokensMatch(extractRequestToken(req), WRITE_TOKEN)) {
+      return res.status(401).json({ error: 'Unauthorized: invalid API token' });
+    }
+    const { cloudKey, schedule, updatedAt } = req.body || {};
+    const key = cloudKey === undefined ? CLOUD_KEY : cloudKey;
+    if (!isValidCloudKey(key)) {
+      return res.status(400).json({ error: 'Invalid cloudKey' });
+    }
+    if (!Array.isArray(schedule) || schedule.length > MAX_SCHEDULE_ITEMS) {
+      return res.status(400).json({ error: `schedule must be an array (max ${MAX_SCHEDULE_ITEMS} items)` });
     }
     const incomingUpdatedAt = parseTimestampMs(updatedAt);
     const existingUpdatedAt = scheduleUpdatedAt.get(key) || 0;
@@ -490,19 +630,23 @@ app.post('/api/schedule', async (req, res) => {
       });
     }
     const now = Date.now();
-    const normalized = schedule.map(b => {
-      const meta = BOSS_META[b.id] || {};
-      const boss = {
-        id: b.id,
-        name: b.name || meta.name || b.id,
-        type: b.type || meta.type || 'MVP',
-        element: b.element || meta.element || 'Neutral',
-        map: b.map || meta.map || 'Unknown',
-        targetTimestamp: Number(b.targetTimestamp)
-      };
-      advanceScheduleBoss(boss, now);
-      return boss;
-    }).filter(b => Number.isFinite(b.targetTimestamp) && b.targetTimestamp > 0);
+    const normalized = schedule
+      .filter(b => b && typeof b.id === 'string' && b.id.trim().length > 0 && b.id.length <= 64)
+      .map(b => {
+        const id = b.id.trim();
+        const meta = BOSS_META[id] || {};
+        const boss = {
+          id,
+          name: (typeof b.name === 'string' && b.name.trim()) ? b.name.trim().slice(0, 64) : (meta.name || id),
+          type: (b.type === 'MVP' || b.type === 'MINI') ? b.type : (meta.type || 'MVP'),
+          element: (typeof b.element === 'string' && b.element.trim()) ? b.element.trim().slice(0, 32) : (meta.element || 'Neutral'),
+          map: (typeof b.map === 'string' && b.map.trim()) ? b.map.trim().slice(0, 64) : (meta.map || 'Unknown'),
+          targetTimestamp: Number(b.targetTimestamp)
+        };
+        advanceScheduleBoss(boss, now);
+        return boss;
+      })
+      .filter(b => Number.isFinite(b.targetTimestamp) && b.targetTimestamp > 0);
 
     schedules.set(key, normalized);
     if (incomingUpdatedAt) scheduleUpdatedAt.set(key, incomingUpdatedAt);
@@ -515,11 +659,20 @@ app.post('/api/schedule', async (req, res) => {
   }
 });
 
-// Test push endpoint
-app.post('/api/test-push', async (req, res) => {
+// Test push endpoint (wajib ADMIN_TOKEN agar tidak bisa di-spam publik)
+app.post('/api/test-push', adminRateLimit, async (req, res) => {
   try {
-    const { cloudKey, stage = 'spawn' } = req.body;
-    const key = cloudKey || CLOUD_KEY;
+    if (!ADMIN_TOKEN) {
+      return res.status(403).json({ error: 'ADMIN_TOKEN not configured on server' });
+    }
+    if (!tokensMatch(extractRequestToken(req), ADMIN_TOKEN)) {
+      return res.status(401).json({ error: 'Unauthorized: invalid ADMIN_TOKEN' });
+    }
+    const { cloudKey, stage = 'spawn' } = req.body || {};
+    const key = cloudKey === undefined ? CLOUD_KEY : cloudKey;
+    if (!isValidCloudKey(key)) {
+      return res.status(400).json({ error: 'Invalid cloudKey' });
+    }
     const schedule = schedules.get(key);
 
     if (!schedule || schedule.length === 0) {
@@ -541,6 +694,9 @@ app.post('/api/test-push', async (req, res) => {
 // Get current schedule
 app.get('/api/schedule/:cloudKey?', (req, res) => {
   const key = req.params.cloudKey || CLOUD_KEY;
+  if (!isValidCloudKey(key)) {
+    return res.status(400).json({ error: 'Invalid cloudKey' });
+  }
   const schedule = schedules.get(key) || [];
   res.json({ cloudKey: key, schedule });
 });
@@ -548,6 +704,9 @@ app.get('/api/schedule/:cloudKey?', (req, res) => {
 // Get subscriptions count
 app.get('/api/subscriptions/:cloudKey?', (req, res) => {
   const key = req.params.cloudKey || CLOUD_KEY;
+  if (!isValidCloudKey(key)) {
+    return res.status(400).json({ error: 'Invalid cloudKey' });
+  }
   const subs = subscriptions.get(key) || [];
   res.json({ cloudKey: key, count: subs.length });
 });
@@ -555,7 +714,11 @@ app.get('/api/subscriptions/:cloudKey?', (req, res) => {
 // Start server
 loadData();
 
-app.listen(PORT, () => {
+let cloudSyncTimer = null;
+let schedulerTimer = null;
+let isShuttingDown = false;
+
+const server = app.listen(PORT, () => {
   console.log(`
 ╔══════════════════════════════════════════════════════════╗
 ║  RO Yggdrasil Timer - Push Server                        ║
@@ -577,16 +740,28 @@ app.listen(PORT, () => {
 
   // Sinkronisasi awal dari GAS & jadwal berkala agar tetap akurat meski web ditutup
   syncScheduleFromCloud(CLOUD_KEY);
-  setInterval(() => syncScheduleFromCloud(CLOUD_KEY), CLOUD_SYNC_INTERVAL_MS);
+  cloudSyncTimer = setInterval(() => syncScheduleFromCloud(CLOUD_KEY), CLOUD_SYNC_INTERVAL_MS);
 
   // Start scheduler (every 5 seconds)
-  setInterval(checkAndSendNotifications, SCHEDULER_INTERVAL_MS);
+  schedulerTimer = setInterval(checkAndSendNotifications, SCHEDULER_INTERVAL_MS);
   console.log('[Scheduler] Started (5s interval) + Cloud sync (2m interval)');
 });
 
-// Graceful shutdown
-process.on('SIGINT', () => {
-  console.log('\n[Server] Shutting down...');
+// Graceful shutdown (SIGINT local & SIGTERM Railway/Docker)
+function shutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`\n[Server] Received ${signal}, shutting down...`);
+  if (cloudSyncTimer) clearInterval(cloudSyncTimer);
+  if (schedulerTimer) clearInterval(schedulerTimer);
   saveData();
-  process.exit(0);
-});
+  const forceExitTimer = setTimeout(() => process.exit(0), 5000);
+  if (typeof forceExitTimer.unref === 'function') forceExitTimer.unref();
+  server.close(() => {
+    clearTimeout(forceExitTimer);
+    process.exit(0);
+  });
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
