@@ -4,16 +4,6 @@ on:
   push:
     branches:
       - main
-    paths:
-      - 'timer_mvp_mini_ro_yggdrasil_4.html'
-      - 'styles.css'
-      - 'sw.js'
-      - 'manifest.json'
-      - 'icon-*.png'
-      - 'icon-*.svg'
-      - 'badge-*.png'
-      - 'badge-*.svg'
-      - '.github/workflows/deploy-shared-hosting.yml'
   workflow_dispatch:
 
 concurrency:
