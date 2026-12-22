@@ -72,6 +72,219 @@
     .offline-desc { color: #94a3b8; max-width: 28rem; margin-bottom: 1.5rem; }
     .offline-retry { padding: 0.75rem 2rem; background: #2563eb; color: white; font-weight: 600; border-radius: 0.75rem; border: none; cursor: pointer; }
     .offline-retry:hover { background: #1d4ed8; }
+
+    /* Responsive Desktop / Laptop (>= 1024px) — Mode HP (< 768px) tidak diubah */
+    @media (min-width: 1024px) {
+      #appContainer .app-shell {
+        width: 94vw;
+        max-width: 1750px;
+        margin-left: auto;
+        margin-right: auto;
+        padding: 28px 24px 36px;
+      }
+
+      #appContainer .app-header {
+        margin-bottom: 22px;
+        gap: 16px;
+      }
+      #appContainer .app-header h1 {
+        font-size: 1.5rem;
+        line-height: 2rem;
+      }
+      #appContainer .app-header p {
+        font-size: 0.875rem;
+        line-height: 1.25rem;
+      }
+      #appContainer .app-header .sync-badge,
+      #appContainer .app-header .push-badge {
+        font-size: 11px;
+        padding: 3px 8px;
+      }
+      #appContainer #syncCloudBtn,
+      #appContainer #pushNotifBtn,
+      #appContainer #soundToggleBtn {
+        padding: 10px 16px;
+        font-size: 0.875rem;
+        line-height: 1.25rem;
+        border-radius: 0.875rem;
+      }
+
+      #appContainer .filter-nav {
+        gap: 10px;
+        padding: 8px;
+        margin-bottom: 14px;
+      }
+      #appContainer .filter-tab {
+        padding: 12px 16px;
+        font-size: 0.9375rem;
+        line-height: 1.25rem;
+      }
+
+      #appContainer .bulk-bar {
+        padding: 12px 20px;
+        margin-bottom: 20px;
+        gap: 12px;
+      }
+      #appContainer .bulk-bar > span {
+        font-size: 0.875rem;
+      }
+      #appContainer .bulk-bar button {
+        padding: 8px 16px;
+        font-size: 0.875rem;
+        line-height: 1.25rem;
+        border-radius: 0.625rem;
+      }
+      #appContainer .bulk-bar > div {
+        gap: 8px;
+      }
+
+      #bossList {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px;
+        align-items: stretch;
+      }
+      #bossList > :not([hidden]) ~ :not([hidden]) {
+        margin-top: 0;
+      }
+
+      #bossList > article[data-boss-id] {
+        flex-direction: column;
+        align-items: stretch;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 18px 20px;
+        height: 100%;
+        min-width: 0;
+      }
+
+      #bossList .boss-card-main {
+        align-items: flex-start;
+        gap: 14px;
+        min-width: 0;
+      }
+      #bossList [data-role="avatar-btn"] {
+        width: 76px;
+        height: 76px;
+        border-radius: 0.875rem;
+      }
+      #bossList [data-role="avatar-btn"] > span {
+        font-size: 11px;
+        padding: 2px 6px;
+      }
+
+      #bossList .boss-card-info {
+        min-width: 0;
+      }
+      #bossList .boss-card-title-row {
+        gap: 8px;
+      }
+      #bossList .boss-card-type {
+        font-size: 11px;
+        padding: 2px 8px;
+      }
+      #bossList .boss-card-name {
+        font-size: 1.125rem;
+        line-height: 1.45rem;
+      }
+      #bossList [data-role="count-wrap"] > span,
+      #bossList [data-role="count-wrap"] > button {
+        font-size: 11px;
+        padding: 2px 8px;
+      }
+
+      #bossList .boss-card-badges {
+        gap: 6px;
+        margin-top: 8px;
+      }
+      #bossList .boss-card-badges > span {
+        font-size: 12px;
+        padding: 3px 9px;
+      }
+
+      #bossList .boss-card-counter {
+        gap: 6px;
+        margin-top: 8px;
+      }
+      #bossList .boss-card-counter > span {
+        font-size: 12px;
+        padding: 3px 9px;
+      }
+      #bossList .boss-card-counter > span:first-child {
+        padding-left: 0;
+        padding-right: 2px;
+      }
+
+      #bossList .boss-card-map {
+        margin-top: 8px;
+        font-size: 0.8125rem;
+        line-height: 1.2rem;
+      }
+
+      #bossList .boss-card-controls {
+        align-items: stretch;
+        gap: 10px;
+        padding-top: 12px;
+        border-top: 1px solid rgba(30, 41, 59, 0.9);
+        width: 100%;
+      }
+      #bossList .boss-card-actions {
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+      #bossList [data-role="timer"] {
+        font-size: 1.5rem;
+        line-height: 1.9rem;
+        padding: 6px 12px;
+        white-space: nowrap;
+      }
+      #bossList [data-role="dead-btn"] {
+        padding: 10px 22px;
+        font-size: 0.9375rem;
+        line-height: 1.25rem;
+        white-space: nowrap;
+      }
+      #bossList .boss-card-adjust {
+        gap: 8px;
+      }
+      #bossList .boss-card-adjust > button {
+        padding: 8px 10px;
+        font-size: 0.8125rem;
+        line-height: 1.15rem;
+        border-radius: 0.625rem;
+      }
+
+      #appContainer .app-footer {
+        margin-top: 28px;
+        font-size: 0.8125rem;
+        line-height: 1.35rem;
+      }
+    }
+
+    @media (min-width: 1280px) {
+      #appContainer .app-shell {
+        padding: 32px 32px 40px;
+      }
+      #bossList {
+        gap: 20px;
+      }
+      #bossList [data-role="avatar-btn"] {
+        width: 80px;
+        height: 80px;
+      }
+      #bossList [data-role="timer"] {
+        font-size: 1.625rem;
+        line-height: 2rem;
+      }
+    }
+
+    @media (min-width: 1536px) {
+      #bossList {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 20px;
+      }
+    }
   </style>
 </head>
 <body class="min-h-screen antialiased selection:bg-amber-500/30 selection:text-amber-200">
@@ -87,10 +300,10 @@
   <!-- Main App Container (hidden until online) -->
   <div id="appContainer" class="hidden">
     <!-- Kontainer Utama -->
-    <div class="max-w-3xl mx-auto px-3.5 sm:px-6 py-5 sm:py-8">
+    <div class="app-shell max-w-3xl mx-auto px-3.5 sm:px-6 py-5 sm:py-8">
 
       <!-- Header Sederhana -->
-      <header class="flex items-center justify-between gap-3 mb-5 flex-wrap">
+      <header class="app-header flex items-center justify-between gap-3 mb-5 flex-wrap">
         <div>
           <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white">
             RO Yggdrasil — MVP & Mini Timer
@@ -142,7 +355,7 @@
       </header>
 
       <!-- Tab Filter Kategori -->
-      <nav class="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-slate-900/90 border border-slate-800 mb-3">
+      <nav class="filter-nav grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-slate-900/90 border border-slate-800 mb-3">
         <button
           type="button"
           data-filter="ALL"
@@ -170,7 +383,7 @@
       </nav>
 
       <!-- Bar Penyesuaian Waktu Massal (Semua Timer Aktif) -->
-      <section class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-900/85 border border-slate-800 mb-4">
+      <section class="bulk-bar flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-900/85 border border-slate-800 mb-4">
         <span class="text-xs font-semibold text-slate-300">Geser Semua Timer:</span>
         <div class="flex items-center gap-1.5">
           <button
@@ -221,7 +434,7 @@
       />
 
       <!-- Catatan Singkat Penggunaan -->
-      <footer class="mt-6 text-center text-[11px] text-slate-500 space-y-1">
+      <footer class="app-footer mt-6 text-center text-[11px] text-slate-500 space-y-1">
         <p>Ketuk angka waktu untuk edit manual • Klik <strong class="text-slate-400">Mati</strong> untuk reset timer respawn otomatis.</p>
         <p>Ketuk foto monster untuk ganti potret sementara (reset saat halaman dimuat ulang).</p>
         <p class="text-violet-400">📲 Aktifkan Push Notif untuk notifikasi spawn di HP (meski tab tertutup/layar mati).</p>
@@ -1393,7 +1606,7 @@
         const cStyle = ELEMENT_STYLES[c.element] || ELEMENT_STYLES.Neutral;
         return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border ${cStyle.bg}"><span>${cStyle.icon}</span><span>${c.element} ${c.pct}%</span></span>`;
       }).join("");
-      return `<div class="flex items-center gap-1.5 flex-wrap mt-1.5"><span class="text-[11px] font-semibold text-slate-400">⚔️ Counter:</span>${badges}</div>`;
+      return `<div class="boss-card-counter flex items-center gap-1.5 flex-wrap mt-1.5"><span class="text-[11px] font-semibold text-slate-400">⚔️ Counter:</span>${badges}</div>`;
     }
 
     function handleBossIconError(img, bossId) {
@@ -1423,31 +1636,31 @@
 
       return `
         <article data-boss-id="${boss.id}" data-count="${count}" data-avatar-sig="${avatarSig}" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition bg-slate-900/85 border-slate-800 hover:border-slate-700">
-          <div class="flex items-start sm:items-center gap-3 min-w-0">
+          <div class="boss-card-main flex items-start sm:items-center gap-3 min-w-0">
             <button type="button" data-role="avatar-btn" onclick="triggerAvatarUpload('${boss.id}')" class="relative shrink-0 w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-xl overflow-hidden border-2 ${isMVP ? 'border-amber-500/50' : 'border-sky-500/50'} shadow-md group focus:outline-none" title="Klik untuk ganti foto ${boss.name}">
               ${buildAvatarMarkup(boss)}
             </button>
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-[10px] font-extrabold tracking-wider px-2 py-0.5 rounded-md border ${typeBadgeClass}">${boss.type}</span>
-                <h2 class="text-base font-extrabold text-white truncate">${boss.name}</h2>
+            <div class="boss-card-info min-w-0 flex-1">
+              <div class="boss-card-title-row flex items-center gap-2 flex-wrap">
+                <span class="boss-card-type text-[10px] font-extrabold tracking-wider px-2 py-0.5 rounded-md border ${typeBadgeClass}">${boss.type}</span>
+                <h2 class="boss-card-name text-base font-extrabold text-white truncate">${boss.name}</h2>
                 <span data-role="count-wrap" class="flex items-center gap-2 flex-wrap">${buildCountMarkup(boss.id, count)}</span>
               </div>
-              <div class="flex items-center gap-1.5 flex-wrap mt-1.5">
+              <div class="boss-card-badges flex items-center gap-1.5 flex-wrap mt-1.5">
                 <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700/80">${boss.race}</span>
                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${elemStyle.bg}"><span>${elemStyle.icon}</span><span>${boss.element}</span></span>
                 <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-slate-800 text-slate-200 border border-slate-700/80">Size: ${boss.size}</span>
               </div>
               ${buildCounterMarkup(boss.element)}
-              <div class="flex items-center gap-1 mt-1.5 text-xs text-slate-400"><span>📍</span><span class="font-medium text-slate-300 truncate">${boss.map}</span></div>
+              <div class="boss-card-map flex items-center gap-1 mt-1.5 text-xs text-slate-400"><span>📍</span><span class="font-medium text-slate-300 truncate">${boss.map}</span></div>
             </div>
           </div>
-          <div class="flex flex-col items-stretch sm:items-end gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-slate-800/80 shrink-0">
-            <div class="flex items-center justify-between sm:justify-end gap-2.5">
+          <div class="boss-card-controls flex flex-col items-stretch sm:items-end gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-slate-800/80 shrink-0">
+            <div class="boss-card-actions flex items-center justify-between sm:justify-end gap-2.5">
               <button type="button" data-role="timer" onclick="openEditModal('${boss.id}')" class="text-lg sm:text-xl font-extrabold tabular-nums tracking-tight cursor-pointer px-2.5 py-1 rounded-xl transition hover:bg-slate-800 text-white" title="Klik untuk edit sisa waktu manual">--:--:--</button>
               <button type="button" data-role="dead-btn" onclick="markBossDead('${boss.id}')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500 hover:text-white active:scale-95 transition" title="Reset timer respawn">Mati</button>
             </div>
-            <div class="grid grid-cols-4 gap-1">
+            <div class="boss-card-adjust grid grid-cols-4 gap-1">
               <button type="button" onclick="adjustBossTimer('${boss.id}', -60)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-amber-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Kurangi 1 menit">-1m</button>
               <button type="button" onclick="adjustBossTimer('${boss.id}', -10)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-amber-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Kurangi 10 detik">-10s</button>
               <button type="button" onclick="adjustBossTimer('${boss.id}', 10)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-sky-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Tambah 10 detik">+10s</button>
