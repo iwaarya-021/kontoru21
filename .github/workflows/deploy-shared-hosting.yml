@@ -51,6 +51,8 @@ jobs:
               cp -f styles.css sw.js manifest.json "$WEB_REAL/"
               cp -f icon-192.png icon-192.svg icon-512.png icon-512-maskable.png "$WEB_REAL/"
               cp -f badge-72.png badge-72.svg "$WEB_REAL/"
+              mkdir -p "$WEB_REAL/icons"
+              cp -f icons/*.png "$WEB_REAL/icons/"
             fi
 
             echo "Deploy selesai ke $WEB_REAL (commit: $(git rev-parse --short HEAD))"
