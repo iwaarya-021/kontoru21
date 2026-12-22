@@ -385,38 +385,49 @@
       <!-- Bar Penyesuaian Waktu Massal (Semua Timer Aktif) -->
       <section class="bulk-bar flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-900/85 border border-slate-800 mb-4">
         <span class="text-xs font-semibold text-slate-300">Geser Semua Timer:</span>
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              onclick="adjustAllTimers(-60)"
+              class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95 transition"
+              title="Kurangi 1 menit pada semua timer aktif"
+            >
+              -1m
+            </button>
+            <button
+              type="button"
+              onclick="adjustAllTimers(-10)"
+              class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95 transition"
+              title="Kurangi 10 detik pada semua timer aktif"
+            >
+              -10s
+            </button>
+            <button
+              type="button"
+              onclick="adjustAllTimers(10)"
+              class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 active:scale-95 transition"
+              title="Tambah 10 detik pada semua timer aktif"
+            >
+              +10s
+            </button>
+            <button
+              type="button"
+              onclick="adjustAllTimers(60)"
+              class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 active:scale-95 transition"
+              title="Tambah 1 menit pada semua timer aktif"
+            >
+              +1m
+            </button>
+          </div>
           <button
+            id="pauseToggleBtn"
             type="button"
-            onclick="adjustAllTimers(-60)"
-            class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95 transition"
-            title="Kurangi 1 menit pada semua timer aktif"
+            onclick="togglePauseTimers()"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500 hover:text-white active:scale-95 transition"
+            title="Hentikan sementara semua timer dan simpan ke cloud"
           >
-            -1m
-          </button>
-          <button
-            type="button"
-            onclick="adjustAllTimers(-10)"
-            class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95 transition"
-            title="Kurangi 10 detik pada semua timer aktif"
-          >
-            -10s
-          </button>
-          <button
-            type="button"
-            onclick="adjustAllTimers(10)"
-            class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 active:scale-95 transition"
-            title="Tambah 10 detik pada semua timer aktif"
-          >
-            +10s
-          </button>
-          <button
-            type="button"
-            onclick="adjustAllTimers(60)"
-            class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 active:scale-95 transition"
-            title="Tambah 1 menit pada semua timer aktif"
-          >
-            +1m
+            ⏸️ Stop Timer
           </button>
         </div>
       </section>
@@ -634,6 +645,7 @@
     let customAvatars = {}; // In-memory only (no persistence)
     let currentFilter = "ALL";
     let soundEnabled = true;
+    let isPaused = false;
     let editingBossId = null;
     let uploadingAvatarBossId = null;
     let sharedAudioCtx = null;
@@ -683,6 +695,7 @@
           startRenderLoop();
           startAutoSyncPolling();
           updateSoundButtonUI();
+          updatePauseButtonUI();
           if (pendingNavigateBossId) {
             const targetBossId = pendingNavigateBossId;
             pendingNavigateBossId = null;
@@ -756,18 +769,75 @@
       return { changed: true, cycled: true };
     }
 
+    function getEffectiveRemainingSec(boss, now = Date.now()) {
+      if (isPaused && Number.isFinite(Number(boss.pausedRemainingSec))) {
+        return Math.max(0, Math.floor(Number(boss.pausedRemainingSec)));
+      }
+      return Math.max(0, Math.floor((boss.targetTimestamp - now) / 1000));
+    }
+
+    function updatePauseButtonUI() {
+      const btn = document.getElementById("pauseToggleBtn");
+      if (!btn) return;
+      if (isPaused) {
+        btn.textContent = "▶️ Lanjut Timer";
+        btn.className = "px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 border border-amber-400 hover:bg-amber-400 active:scale-95 transition";
+        btn.title = "Lanjutkan semua timer dari sisa waktu terakhir";
+      } else {
+        btn.textContent = "⏸️ Stop Timer";
+        btn.className = "px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500 hover:text-white active:scale-95 transition";
+        btn.title = "Hentikan sementara semua timer dan simpan ke cloud";
+      }
+    }
+
+    async function togglePauseTimers() {
+      if (!bosses.length) return;
+      const now = Date.now();
+      if (!isPaused) {
+        isPaused = true;
+        bosses.forEach(boss => {
+          boss.pausedRemainingSec = Math.max(0, Math.floor((boss.targetTimestamp - now) / 1000));
+          boss.gracePeriodStart = null;
+        });
+        lastCountdownAlarmSec = null;
+      } else {
+        bosses.forEach(boss => {
+          const remSec = Number.isFinite(Number(boss.pausedRemainingSec))
+            ? Math.max(0, Math.floor(Number(boss.pausedRemainingSec)))
+            : Math.max(0, Math.floor((boss.targetTimestamp - now) / 1000));
+          boss.targetTimestamp = now + remSec * 1000;
+          boss.gracePeriodStart = null;
+          delete boss.pausedRemainingSec;
+          if (remSec > 300) notified5MinIds.delete(boss.id);
+          if (remSec > 0) notifiedSpawnIds.delete(boss.id);
+        });
+        isPaused = false;
+      }
+      updatePauseButtonUI();
+      markLocalChange();
+      renderList();
+      await pushToCloud();
+    }
+
     // ========== CLOUD SYNC FUNCTIONS (GAS Cloud-Only) ==========
     function buildCloudPayload() {
       const updatedAt = Date.now();
       return {
         key: CLOUD_KEY,
         soundEnabled,
-        bosses: bosses.map(b => ({
-          id: b.id,
-          targetTimestamp: b.targetTimestamp,
-          count: b.count || 0,
-          gracePeriodStart: b.gracePeriodStart || null
-        })),
+        isPaused,
+        bosses: bosses.map(b => {
+          const item = {
+            id: b.id,
+            targetTimestamp: b.targetTimestamp,
+            count: b.count || 0,
+            gracePeriodStart: b.gracePeriodStart || null
+          };
+          if (isPaused && Number.isFinite(Number(b.pausedRemainingSec))) {
+            item.pausedRemainingSec = Math.max(0, Math.floor(Number(b.pausedRemainingSec)));
+          }
+          return item;
+        }),
         updatedAt
       };
     }
@@ -947,30 +1017,43 @@
       if (cloudData.bosses.length !== INITIAL_BOSSES.length) return false;
 
       const now = Date.now();
+      const cloudIsPaused = Boolean(cloudData.isPaused);
       const cloudMap = new Map(cloudData.bosses.map(b => [b.id, {
         targetTimestamp: Number(b.targetTimestamp),
         count: Number(b.count ?? 0),
-        gracePeriodStart: b.gracePeriodStart != null ? Number(b.gracePeriodStart) : null
+        gracePeriodStart: b.gracePeriodStart != null ? Number(b.gracePeriodStart) : null,
+        pausedRemainingSec: b.pausedRemainingSec != null && Number.isFinite(Number(b.pausedRemainingSec))
+          ? Math.max(0, Math.floor(Number(b.pausedRemainingSec)))
+          : null
       }]));
 
       let anyCycled = false;
+      isPaused = cloudIsPaused;
       bosses = INITIAL_BOSSES.map(base => {
         const cloudBoss = cloudMap.get(base.id);
+        const targetTs = cloudBoss && Number.isFinite(cloudBoss.targetTimestamp) ? cloudBoss.targetTimestamp : now;
         const boss = {
           ...base,
-          targetTimestamp: cloudBoss && Number.isFinite(cloudBoss.targetTimestamp) ? cloudBoss.targetTimestamp : now,
+          targetTimestamp: targetTs,
           count: cloudBoss && Number.isFinite(cloudBoss.count) ? cloudBoss.count : 0,
-          gracePeriodStart: cloudBoss && Number.isFinite(cloudBoss.gracePeriodStart) ? cloudBoss.gracePeriodStart : null
+          gracePeriodStart: cloudIsPaused ? null : (cloudBoss && Number.isFinite(cloudBoss.gracePeriodStart) ? cloudBoss.gracePeriodStart : null)
         };
-        const { cycled } = advanceBossIfExpired(boss, now);
-        if (cycled) anyCycled = true;
+        if (cloudIsPaused) {
+          boss.pausedRemainingSec = cloudBoss && cloudBoss.pausedRemainingSec != null
+            ? cloudBoss.pausedRemainingSec
+            : Math.max(0, Math.floor((targetTs - now) / 1000));
+        } else {
+          const { cycled } = advanceBossIfExpired(boss, now);
+          if (cycled) anyCycled = true;
+        }
         return boss;
       });
 
       const metaUpdatedAt = cloudData._meta?.updatedAt || 0;
       if (metaUpdatedAt > lastCloudUpdatedAt) lastCloudUpdatedAt = metaUpdatedAt;
       if (cloudData.soundEnabled !== undefined) soundEnabled = Boolean(cloudData.soundEnabled);
-      notifyPushServerSchedule(false, metaUpdatedAt);
+      updatePauseButtonUI();
+      if (!isPaused) notifyPushServerSchedule(false, metaUpdatedAt);
       return anyCycled;
     }
 
@@ -1018,7 +1101,7 @@
 
     // ========== AUTO-SYNC PULL ==========
     function canAutoSyncNow() {
-      if (!cloudSyncEnabled || !isOnlineReady) return false;
+      if (!cloudSyncEnabled || !isOnlineReady || isPaused) return false;
       if (!navigator.onLine) return false;
       if (isSyncing || pendingSync || cloudPushTimer) return false;
       const now = Date.now();
@@ -1043,6 +1126,7 @@
         if (
           !isOnlineReady ||
           !navigator.onLine ||
+          isPaused ||
           isSyncing ||
           pendingSync ||
           cloudPushTimer ||
@@ -1255,7 +1339,7 @@
     }
 
     function notifyPushServerSchedule(force = false, sourceUpdatedAt = lastCloudUpdatedAt) {
-      if (!pushEnabled || !navigator.onLine) return;
+      if (!pushEnabled || !navigator.onLine || isPaused) return;
       const schedule = bosses
         .filter(b => b.targetTimestamp > Date.now() - GRACE_PERIOD_MS)
         .map(b => ({ id: b.id, name: b.name, type: b.type, element: b.element, map: b.map, targetTimestamp: b.targetTimestamp }));
@@ -1467,7 +1551,7 @@
       const target = bosses.find(b => b.id === id);
       if (!target) return;
       editingBossId = id;
-      const remSec = Math.max(0, Math.floor((target.targetTimestamp - Date.now()) / 1000));
+      const remSec = getEffectiveRemainingSec(target, Date.now());
       const h = Math.floor(remSec / 3600);
       const m = Math.floor((remSec % 3600) / 60);
       const s = remSec % 60;
@@ -1498,7 +1582,11 @@
       const m = Math.max(0, Math.min(59, parseInt(document.getElementById("inputMinutes").value || "0", 10) || 0));
       const s = Math.max(0, Math.min(59, parseInt(document.getElementById("inputSeconds").value || "0", 10) || 0));
       const totalSec = h * 3600 + m * 60 + s;
-      target.targetTimestamp = Date.now() + totalSec * 1000;
+      if (isPaused) {
+        target.pausedRemainingSec = totalSec;
+      } else {
+        target.targetTimestamp = Date.now() + totalSec * 1000;
+      }
       target.gracePeriodStart = null;
       if (totalSec > 300) notified5MinIds.delete(target.id);
       if (totalSec > 0) notifiedSpawnIds.delete(target.id);
@@ -1509,7 +1597,11 @@
       const target = bosses.find(b => b.id === id);
       if (!target) return;
       const respawnHours = target.type === "MVP" ? 4 : 3;
-      target.targetTimestamp = Date.now() + respawnHours * 3600 * 1000;
+      if (isPaused) {
+        target.pausedRemainingSec = respawnHours * 3600;
+      } else {
+        target.targetTimestamp = Date.now() + respawnHours * 3600 * 1000;
+      }
       target.gracePeriodStart = null;
       notified5MinIds.delete(id); notifiedSpawnIds.delete(id);
       markLocalChange(); renderList(); scheduleCloudPush();
@@ -1526,6 +1618,15 @@
       const target = bosses.find(b => b.id === id);
       if (!target) return;
       const now = Date.now();
+      if (isPaused) {
+        const nextSec = Math.max(0, getEffectiveRemainingSec(target, now) + deltaSec);
+        target.pausedRemainingSec = nextSec;
+        target.gracePeriodStart = null;
+        if (nextSec > 300) notified5MinIds.delete(id);
+        if (nextSec > 0) notifiedSpawnIds.delete(id);
+        markLocalChange(); renderList(); scheduleCloudPush();
+        return;
+      }
       const currentBase = Math.max(now, target.targetTimestamp);
       const nextTimestamp = Math.max(now, currentBase + deltaSec * 1000);
       target.targetTimestamp = nextTimestamp;
@@ -1540,7 +1641,17 @@
       const now = Date.now();
       let changed = false;
       bosses.forEach(boss => {
-        if (boss.targetTimestamp > now) {
+        if (isPaused) {
+          const currentSec = getEffectiveRemainingSec(boss, now);
+          if (currentSec > 0) {
+            const nextSec = Math.max(0, currentSec + deltaSec);
+            boss.pausedRemainingSec = nextSec;
+            boss.gracePeriodStart = null;
+            if (nextSec > 300) notified5MinIds.delete(boss.id);
+            if (nextSec > 0) notifiedSpawnIds.delete(boss.id);
+            changed = true;
+          }
+        } else if (boss.targetTimestamp > now) {
           const nextTimestamp = Math.max(now, boss.targetTimestamp + deltaSec * 1000);
           boss.targetTimestamp = nextTimestamp;
           boss.gracePeriodStart = null;
@@ -1677,28 +1788,32 @@
       const now = Date.now();
       const container = document.getElementById("bossList");
 
-      // Majukan timer secara deterministik jika ada yang melewati grace period 1 menit
-      let anyCycled = false;
-      bosses.forEach(boss => {
-        const { cycled } = advanceBossIfExpired(boss, now);
-        if (cycled) anyCycled = true;
-      });
-      if (anyCycled && isOnlineReady) {
-        markLocalChange();
-        scheduleCloudPush();
-      }
+      // Majukan timer secara deterministik jika ada yang melewati grace period 1 menit (lewati saat pause)
+      if (!isPaused) {
+        let anyCycled = false;
+        bosses.forEach(boss => {
+          const { cycled } = advanceBossIfExpired(boss, now);
+          if (cycled) anyCycled = true;
+        });
+        if (anyCycled && isOnlineReady) {
+          markLocalChange();
+          scheduleCloudPush();
+        }
 
-      let minCriticalSec = Infinity;
-      bosses.forEach(b => {
-        const sec = Math.max(0, Math.floor((b.targetTimestamp - now) / 1000));
-        if (sec > 0 && sec <= 10 && sec < minCriticalSec) minCriticalSec = sec;
-      });
+        let minCriticalSec = Infinity;
+        bosses.forEach(b => {
+          const sec = Math.max(0, Math.floor((b.targetTimestamp - now) / 1000));
+          if (sec > 0 && sec <= 10 && sec < minCriticalSec) minCriticalSec = sec;
+        });
 
-      if (minCriticalSec <= 10) {
-        const currentEpochSec = Math.floor(now / 1000);
-        if (lastCountdownAlarmSec !== currentEpochSec) {
-          lastCountdownAlarmSec = currentEpochSec;
-          playCountdownBeep(minCriticalSec);
+        if (minCriticalSec <= 10) {
+          const currentEpochSec = Math.floor(now / 1000);
+          if (lastCountdownAlarmSec !== currentEpochSec) {
+            lastCountdownAlarmSec = currentEpochSec;
+            playCountdownBeep(minCriticalSec);
+          }
+        } else {
+          lastCountdownAlarmSec = null;
         }
       } else {
         lastCountdownAlarmSec = null;
@@ -1706,7 +1821,10 @@
 
       const filteredAndSorted = bosses
         .filter(b => currentFilter === "ALL" || b.type === currentFilter)
-        .sort((a, b) => a.targetTimestamp - b.targetTimestamp);
+        .sort((a, b) => isPaused
+          ? getEffectiveRemainingSec(a, now) - getEffectiveRemainingSec(b, now)
+          : a.targetTimestamp - b.targetTimestamp
+        );
 
       const orderKey = `${currentFilter}|${filteredAndSorted.map(b => b.id).join(",")}`;
       if (orderKey !== lastRenderedOrderKey || container.children.length !== filteredAndSorted.length) {
@@ -1715,7 +1833,7 @@
       }
 
       filteredAndSorted.forEach(boss => {
-        const remSec = Math.max(0, Math.floor((boss.targetTimestamp - now) / 1000));
+        const remSec = getEffectiveRemainingSec(boss, now);
         const isMVP = boss.type === "MVP";
         const respawnHours = isMVP ? 4 : 3;
 
@@ -1724,7 +1842,11 @@
         let timerTextClass = "text-lg sm:text-xl font-extrabold tabular-nums tracking-tight cursor-pointer px-2.5 py-1 rounded-xl transition hover:bg-slate-800 ";
         let cardClass = "flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition ";
 
-        if (remSec === 0) {
+        if (isPaused) {
+          displayTime = remSec === 0 ? "PAUSED 00:00" : formatHMS(remSec);
+          timerTextClass += "text-amber-300";
+          cardClass += "bg-slate-900/85 border-amber-500/40";
+        } else if (remSec === 0) {
           const graceStart = boss.gracePeriodStart || boss.targetTimestamp;
           const graceElapsed = Math.max(0, now - graceStart);
           isInGracePeriod = true;
@@ -1751,12 +1873,14 @@
           }
         }
 
-        // Notification triggers (hanya 5 menit & spawn; alert 2 menit dimatikan)
-        if (remSec > 120 && remSec <= 300 && !notified5MinIds.has(boss.id)) {
-          notified5MinIds.add(boss.id); playMilestoneAlarm(5);
-        }
-        if (remSec === 0 && !notifiedSpawnIds.has(boss.id)) {
-          notifiedSpawnIds.add(boss.id); playChime();
+        // Notification triggers (hanya 5 menit & spawn; alert 2 menit dimatikan; lewati saat pause)
+        if (!isPaused) {
+          if (remSec > 120 && remSec <= 300 && !notified5MinIds.has(boss.id)) {
+            notified5MinIds.add(boss.id); playMilestoneAlarm(5);
+          }
+          if (remSec === 0 && !notifiedSpawnIds.has(boss.id)) {
+            notifiedSpawnIds.add(boss.id); playChime();
+          }
         }
 
         if (highlightedBossId === boss.id && now < highlightUntil) {
