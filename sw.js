@@ -1,7 +1,7 @@
 // Service Worker for RO Yggdrasil Timer - Web Push Notifications
 // Handles push events, notification display, and notification clicks
 
-const CACHE_NAME = 'roy-timer-v3';
+const CACHE_NAME = 'roy-timer-v4';
 let appUrl = null; // Optional same-origin override set by client via SET_APP_URL
 
 function getScopeBaseUrl() {
@@ -64,8 +64,8 @@ self.addEventListener('push', (event) => {
   const notificationOptions = {
     body,
     tag: tag || `roy-timer-${Date.now()}`,
-    icon: icon || './icon-192.svg',
-    badge: badge || './badge-72.svg',
+    icon: icon || '/icon-192.png',
+    badge: badge || '/badge-72.png',
     vibrate: vibrate || [200, 100, 200],
     data: data || {},
     actions: actions || [

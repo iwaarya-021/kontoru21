@@ -231,8 +231,8 @@ function buildNotification(boss, stage) {
       stage,
       url: './timer_mvp_mini_ro_yggdrasil_4.html'
     },
-    icon: './icon-192.svg',
-    badge: './badge-72.svg',
+    icon: '/icon-192.png',
+    badge: '/badge-72.png',
     vibrate: [200, 100, 200, 100, 200],
     actions: [
       { action: 'open', title: 'Buka Timer' },

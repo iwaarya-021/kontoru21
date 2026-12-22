@@ -3,8 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="RO Ygg Timer" />
   <title>Timer MVP & Mini — RO Yggdrasil</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -29,9 +37,6 @@
       0%, 100% { opacity: 1; }
       50% { opacity: 0.4; }
     }
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
     .spawn-active { animation: pulse-border 2s infinite; }
     .countdown-critical { animation: countdown-alert 0.85s infinite; }
     @keyframes boss-highlight-ring {
@@ -40,7 +45,6 @@
     }
     .boss-highlight { animation: boss-highlight-ring 0.9s ease-in-out infinite; }
     .sync-syncing { animation: sync-pulse 1s infinite; }
-    .animate-spin { animation: spin 1s linear infinite; }
     .sync-badge, .push-badge {
       font-size: 10px;
       padding: 2px 6px;
@@ -932,11 +936,17 @@
         const existingSub = await reg.pushManager.getSubscription();
         if (existingSub) {
           pushSubscription = existingSub;
-          pushEnabled = true;
-          updatePushBadge('enabled');
-          // Pastikan server punya subscription & jadwal terbaru
-          sendSubscriptionToServer(existingSub);
-          notifyPushServerSchedule(true);
+          updatePushBadge('pending');
+          // Verifikasi ke server dulu sebelum menampilkan "Push: On"
+          const saved = await sendSubscriptionToServer(existingSub);
+          if (saved) {
+            pushEnabled = true;
+            updatePushBadge('enabled');
+            notifyPushServerSchedule(true);
+          } else {
+            pushEnabled = false;
+            updatePushBadge('disabled');
+          }
         } else {
           pushEnabled = false;
           updatePushBadge('disabled');
@@ -1336,7 +1346,67 @@
       reader.readAsDataURL(file);
     }
 
-    // Render Kartu Boss
+    let lastRenderedOrderKey = "";
+
+    function buildCountMarkup(bossId, count) {
+      if (count <= 0) return "";
+      return `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">Count: ${count}</span>`
+        + `<button type="button" onclick="resetCount('${bossId}')" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40 hover:bg-purple-500 hover:text-white active:scale-95 transition" title="Reset hitungan kill">Reset Count</button>`;
+    }
+
+    function buildAvatarMarkup(boss) {
+      const avatarContent = customAvatars[boss.id]
+        ? `<img src="${customAvatars[boss.id]}" alt="${boss.name}" class="w-full h-full object-cover" />`
+        : getBossIllustrationSVG(boss.id);
+      return `${avatarContent}<span class="absolute top-0 left-0 px-1.5 py-0.5 text-[10px] font-extrabold bg-slate-950/85 text-amber-200 rounded-br-lg">Lv.${boss.level}</span>`;
+    }
+
+    function createBossCardMarkup(boss) {
+      const isMVP = boss.type === "MVP";
+      const elemStyle = ELEMENT_STYLES[boss.element] || ELEMENT_STYLES.Neutral;
+      const typeBadgeClass = isMVP
+        ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+        : "bg-sky-500/20 text-sky-300 border-sky-500/40";
+      const count = boss.count || 0;
+      const avatarSig = customAvatars[boss.id] ? `img:${customAvatars[boss.id].length}` : "svg";
+
+      return `
+        <article data-boss-id="${boss.id}" data-count="${count}" data-avatar-sig="${avatarSig}" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition bg-slate-900/85 border-slate-800 hover:border-slate-700">
+          <div class="flex items-start sm:items-center gap-3 min-w-0">
+            <button type="button" data-role="avatar-btn" onclick="triggerAvatarUpload('${boss.id}')" class="relative shrink-0 w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-xl overflow-hidden border-2 ${isMVP ? 'border-amber-500/50' : 'border-sky-500/50'} shadow-md group focus:outline-none" title="Klik untuk ganti foto ${boss.name}">
+              ${buildAvatarMarkup(boss)}
+            </button>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-[10px] font-extrabold tracking-wider px-2 py-0.5 rounded-md border ${typeBadgeClass}">${boss.type}</span>
+                <h2 class="text-base font-extrabold text-white truncate">${boss.name}</h2>
+                <span data-role="count-wrap" class="flex items-center gap-2 flex-wrap">${buildCountMarkup(boss.id, count)}</span>
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap mt-1.5">
+                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700/80">${boss.race}</span>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${elemStyle.bg}"><span>${elemStyle.icon}</span><span>${boss.element}</span></span>
+                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-slate-800 text-slate-200 border border-slate-700/80">Size: ${boss.size}</span>
+              </div>
+              <div class="flex items-center gap-1 mt-1.5 text-xs text-slate-400"><span>📍</span><span class="font-medium text-slate-300 truncate">${boss.map}</span></div>
+            </div>
+          </div>
+          <div class="flex flex-col items-stretch sm:items-end gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-slate-800/80 shrink-0">
+            <div class="flex items-center justify-between sm:justify-end gap-2.5">
+              <button type="button" data-role="timer" onclick="openEditModal('${boss.id}')" class="text-lg sm:text-xl font-extrabold tabular-nums tracking-tight cursor-pointer px-2.5 py-1 rounded-xl transition hover:bg-slate-800 text-white" title="Klik untuk edit sisa waktu manual">--:--:--</button>
+              <button type="button" data-role="dead-btn" onclick="markBossDead('${boss.id}')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500 hover:text-white active:scale-95 transition" title="Reset timer respawn">Mati</button>
+            </div>
+            <div class="grid grid-cols-4 gap-1">
+              <button type="button" onclick="adjustBossTimer('${boss.id}', -60)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-amber-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Kurangi 1 menit">-1m</button>
+              <button type="button" onclick="adjustBossTimer('${boss.id}', -10)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-amber-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Kurangi 10 detik">-10s</button>
+              <button type="button" onclick="adjustBossTimer('${boss.id}', 10)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-sky-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Tambah 10 detik">+10s</button>
+              <button type="button" onclick="adjustBossTimer('${boss.id}', 60)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-sky-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Tambah 1 menit">+1m</button>
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    // Render Kartu Boss (patch DOM inkremental agar klik/fokus & animasi tidak terputus tiap detik)
     function renderList() {
       if (!bosses.length) return;
       const now = Date.now();
@@ -1373,13 +1443,18 @@
         .filter(b => currentFilter === "ALL" || b.type === currentFilter)
         .sort((a, b) => a.targetTimestamp - b.targetTimestamp);
 
-      container.innerHTML = filteredAndSorted.map(boss => {
+      const orderKey = `${currentFilter}|${filteredAndSorted.map(b => b.id).join(",")}`;
+      if (orderKey !== lastRenderedOrderKey || container.children.length !== filteredAndSorted.length) {
+        container.innerHTML = filteredAndSorted.map(createBossCardMarkup).join("");
+        lastRenderedOrderKey = orderKey;
+      }
+
+      filteredAndSorted.forEach(boss => {
         const remSec = Math.max(0, Math.floor((boss.targetTimestamp - now) / 1000));
         const isMVP = boss.type === "MVP";
         const respawnHours = isMVP ? 4 : 3;
 
         let isInGracePeriod = false;
-        let graceRemSec = 0;
         let displayTime = "";
         let timerTextClass = "text-lg sm:text-xl font-extrabold tabular-nums tracking-tight cursor-pointer px-2.5 py-1 rounded-xl transition hover:bg-slate-800 ";
         let cardClass = "flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition ";
@@ -1388,27 +1463,24 @@
           const graceStart = boss.gracePeriodStart || boss.targetTimestamp;
           const graceElapsed = Math.max(0, now - graceStart);
           isInGracePeriod = true;
-          graceRemSec = Math.max(0, Math.ceil((GRACE_PERIOD_MS - graceElapsed) / 1000));
+          const graceRemSec = Math.max(0, Math.ceil((GRACE_PERIOD_MS - graceElapsed) / 1000));
           const gm = String(Math.floor(graceRemSec / 60)).padStart(2, "0");
           const gs = String(graceRemSec % 60).padStart(2, "0");
-          displayTime = `-${gm}:${gs}`;
+          displayTime = `SPAWN ${gm}:${gs}`;
           timerTextClass += "text-emerald-400";
           cardClass += "bg-emerald-950/40 border-emerald-500 spawn-active";
         } else {
+          displayTime = formatHMS(remSec);
           if (remSec <= 10) {
-            displayTime = formatHMS(remSec);
             timerTextClass += "text-rose-400";
             cardClass += "bg-rose-950/40 border-rose-500 countdown-critical";
           } else if (remSec <= 120) {
-            displayTime = formatHMS(remSec);
             timerTextClass += "text-amber-300";
             cardClass += "bg-amber-950/35 border-amber-400";
           } else if (remSec <= 300) {
-            displayTime = formatHMS(remSec);
             timerTextClass += "text-amber-300";
             cardClass += "bg-amber-950/20 border-amber-500/50";
           } else {
-            displayTime = formatHMS(remSec);
             timerTextClass += "text-white";
             cardClass += "bg-slate-900/85 border-slate-800 hover:border-slate-700";
           }
@@ -1426,56 +1498,35 @@
           cardClass += " boss-highlight border-violet-400";
         }
 
-        const elemStyle = ELEMENT_STYLES[boss.element] || ELEMENT_STYLES.Neutral;
-        const typeBadgeClass = isMVP
-          ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
-          : "bg-sky-500/20 text-sky-300 border-sky-500/40";
+        const card = container.querySelector(`article[data-boss-id="${boss.id}"]`);
+        if (!card) return;
 
-        const avatarContent = customAvatars[boss.id]
-          ? `<img src="${customAvatars[boss.id]}" alt="${boss.name}" class="w-full h-full object-cover" />`
-          : getBossIllustrationSVG(boss.id);
+        if (card.className !== cardClass) card.className = cardClass;
+
+        const timerEl = card.querySelector('[data-role="timer"]');
+        if (timerEl) {
+          if (timerEl.textContent !== displayTime) timerEl.textContent = displayTime;
+          if (timerEl.className !== timerTextClass) timerEl.className = timerTextClass;
+        }
+
+        const deadBtn = card.querySelector('[data-role="dead-btn"]');
+        const deadTitle = `Reset timer respawn ${respawnHours} jam (${isMVP ? '04:00:00' : '03:00:00'})${isInGracePeriod ? ' - Tidak menambah count' : ''}`;
+        if (deadBtn && deadBtn.title !== deadTitle) deadBtn.title = deadTitle;
 
         const count = boss.count || 0;
-        const countDisplay = count > 0 ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">Count: ${count}</span>` : "";
-        const countButton = count > 0 ? `<button type="button" onclick="resetCount('${boss.id}')" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40 hover:bg-purple-500 hover:text-white active:scale-95 transition" title="Reset hitungan kill">Reset Count</button>` : "";
+        if (card.dataset.count !== String(count)) {
+          const countWrap = card.querySelector('[data-role="count-wrap"]');
+          if (countWrap) countWrap.innerHTML = buildCountMarkup(boss.id, count);
+          card.dataset.count = String(count);
+        }
 
-        return `
-          <article data-boss-id="${boss.id}" class="${cardClass}">
-            <div class="flex items-start sm:items-center gap-3 min-w-0">
-              <button type="button" onclick="triggerAvatarUpload('${boss.id}')" class="relative shrink-0 w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-xl overflow-hidden border-2 ${isMVP ? 'border-amber-500/50' : 'border-sky-500/50'} shadow-md group focus:outline-none" title="Klik untuk ganti foto ${boss.name}">
-                ${avatarContent}
-                <span class="absolute top-0 left-0 px-1.5 py-0.5 text-[10px] font-extrabold bg-slate-950/85 text-amber-200 rounded-br-lg">Lv.${boss.level}</span>
-              </button>
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="text-[10px] font-extrabold tracking-wider px-2 py-0.5 rounded-md border ${typeBadgeClass}">${boss.type}</span>
-                  <h2 class="text-base font-extrabold text-white truncate">${boss.name}</h2>
-                  ${countDisplay}
-                  ${countButton}
-                </div>
-                <div class="flex items-center gap-1.5 flex-wrap mt-1.5">
-                  <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700/80">${boss.race}</span>
-                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${elemStyle.bg}"><span>${elemStyle.icon}</span><span>${boss.element}</span></span>
-                  <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-slate-800 text-slate-200 border border-slate-700/80">Size: ${boss.size}</span>
-                </div>
-                <div class="flex items-center gap-1 mt-1.5 text-xs text-slate-400"><span>📍</span><span class="font-medium text-slate-300 truncate">${boss.map}</span></div>
-              </div>
-            </div>
-            <div class="flex flex-col items-stretch sm:items-end gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-slate-800/80 shrink-0">
-              <div class="flex items-center justify-between sm:justify-end gap-2.5">
-                <button type="button" onclick="openEditModal('${boss.id}')" class="${timerTextClass}" title="Klik untuk edit sisa waktu manual">${displayTime}</button>
-                <button type="button" onclick="markBossDead('${boss.id}')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500 hover:text-white active:scale-95 transition" title="Reset timer respawn ${respawnHours} jam (${isMVP ? '04:00:00' : '03:00:00'})${isInGracePeriod ? ' - Tidak menambah count' : ''}">Mati</button>
-              </div>
-              <div class="grid grid-cols-4 gap-1">
-                <button type="button" onclick="adjustBossTimer('${boss.id}', -60)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-amber-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Kurangi 1 menit">-1m</button>
-                <button type="button" onclick="adjustBossTimer('${boss.id}', -10)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-amber-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Kurangi 10 detik">-10s</button>
-                <button type="button" onclick="adjustBossTimer('${boss.id}', 10)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-sky-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Tambah 10 detik">+10s</button>
-                <button type="button" onclick="adjustBossTimer('${boss.id}', 60)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-sky-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Tambah 1 menit">+1m</button>
-              </div>
-            </div>
-          </article>
-        `;
-      }).join("");
+        const avatarSig = customAvatars[boss.id] ? `img:${customAvatars[boss.id].length}` : "svg";
+        if (card.dataset.avatarSig !== avatarSig) {
+          const avatarBtn = card.querySelector('[data-role="avatar-btn"]');
+          if (avatarBtn) avatarBtn.innerHTML = buildAvatarMarkup(boss);
+          card.dataset.avatarSig = avatarSig;
+        }
+      });
     }
 
     // ========== NAVIGATE FROM PUSH NOTIFICATION ==========
