@@ -1,0 +1,61 @@
+name: Deploy Frontend to Shared Hosting
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'timer_mvp_mini_ro_yggdrasil_4.html'
+      - 'styles.css'
+      - 'sw.js'
+      - 'manifest.json'
+      - 'icon-*.png'
+      - 'icon-*.svg'
+      - 'badge-*.png'
+      - 'badge-*.svg'
+      - '.github/workflows/deploy-shared-hosting.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-shared-hosting
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Git pull & sync frontend via SSH
+        uses: appleboy/ssh-action@v1.2.2
+        env:
+          REPO_DIR: ${{ secrets.REPO_DIR }}
+          WEB_ROOT: ${{ secrets.WEB_ROOT }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          script_stop: true
+          envs: REPO_DIR,WEB_ROOT
+          script: |
+            set -eu
+
+            if [ -z "${REPO_DIR:-}" ] || [ -z "${WEB_ROOT:-}" ]; then
+              echo "Error: Secret REPO_DIR dan WEB_ROOT wajib diisi."
+              exit 1
+            fi
+
+            cd "$REPO_DIR"
+            git fetch origin main
+            git checkout main
+            git pull --ff-only origin main
+
+            mkdir -p "$WEB_ROOT"
+
+            # Salin hanya file frontend agar .git/ dan push-server/ tidak terekspos ke publik
+            cp -f timer_mvp_mini_ro_yggdrasil_4.html "$WEB_ROOT/index.html"
+            cp -f timer_mvp_mini_ro_yggdrasil_4.html "$WEB_ROOT/timer_mvp_mini_ro_yggdrasil_4.html"
+            cp -f styles.css sw.js manifest.json "$WEB_ROOT/"
+            cp -f icon-192.png icon-192.svg icon-512.png icon-512-maskable.png "$WEB_ROOT/"
+            cp -f badge-72.png badge-72.svg "$WEB_ROOT/"
+
+            echo "Deploy selesai ke $WEB_ROOT (commit: $(git rev-parse --short HEAD))"
