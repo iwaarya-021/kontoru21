@@ -327,7 +327,7 @@
     let lastScheduleHash = "";
 
     // ========== KONSTANTA ==========
-    const GRACE_PERIOD_MS = 5 * 60 * 1000; // 5 menit grace window setelah spawn
+    const GRACE_PERIOD_MS = 1 * 60 * 1000; // 1 menit grace window setelah spawn
     const APP_BASE_URL = window.location.href.split('?')[0].split('#')[0];
 
     // Database lengkap 6 MVP (Respawn 4 Jam) & 6 Mini (Respawn 3 Jam)
@@ -393,7 +393,6 @@
     let highlightUntil = 0;
     let pendingNavigateBossId = new URLSearchParams(window.location.search).get('boss');
     const notified5MinIds = new Set();
-    const notified2MinIds = new Set();
     const notifiedSpawnIds = new Set();
 
     // ========== ONLINE-ONLY CHECK & SCREEN ==========
@@ -473,7 +472,7 @@
       return (boss.type === "MVP" ? 4 : 3) * 3600 * 1000;
     }
 
-    // Memajukan timer boss secara deterministik berdasarkan siklus respawn + grace period.
+    // Memajukan timer boss secara deterministik berdasarkan siklus respawn + grace period 1 menit.
     // Hasil selalu sama di semua device tanpa drift waktu dan tanpa double-counting.
     function advanceBossIfExpired(boss, now) {
       const respawnMs = getBossRespawnMs(boss);
@@ -504,7 +503,6 @@
         boss.gracePeriodStart = null;
       }
       notified5MinIds.delete(boss.id);
-      notified2MinIds.delete(boss.id);
       notifiedSpawnIds.delete(boss.id);
       return { changed: true, cycled: true };
     }
@@ -1248,7 +1246,6 @@
       target.targetTimestamp = Date.now() + totalSec * 1000;
       target.gracePeriodStart = null;
       if (totalSec > 300) notified5MinIds.delete(target.id);
-      if (totalSec > 120) notified2MinIds.delete(target.id);
       if (totalSec > 0) notifiedSpawnIds.delete(target.id);
       markLocalChange(); closeEditModal(); renderList(); scheduleCloudPush();
     }
@@ -1259,7 +1256,7 @@
       const respawnHours = target.type === "MVP" ? 4 : 3;
       target.targetTimestamp = Date.now() + respawnHours * 3600 * 1000;
       target.gracePeriodStart = null;
-      notified5MinIds.delete(id); notified2MinIds.delete(id); notifiedSpawnIds.delete(id);
+      notified5MinIds.delete(id); notifiedSpawnIds.delete(id);
       markLocalChange(); renderList(); scheduleCloudPush();
     }
 
@@ -1280,7 +1277,6 @@
       target.gracePeriodStart = null;
       const remSec = Math.floor((nextTimestamp - now) / 1000);
       if (remSec > 300) notified5MinIds.delete(id);
-      if (remSec > 120) notified2MinIds.delete(id);
       if (remSec > 0) notifiedSpawnIds.delete(id);
       markLocalChange(); renderList(); scheduleCloudPush();
     }
@@ -1295,7 +1291,6 @@
           boss.gracePeriodStart = null;
           const remSec = Math.floor((nextTimestamp - now) / 1000);
           if (remSec > 300) notified5MinIds.delete(boss.id);
-          if (remSec > 120) notified2MinIds.delete(boss.id);
           if (remSec > 0) notifiedSpawnIds.delete(boss.id);
           changed = true;
         }
@@ -1347,7 +1342,7 @@
       const now = Date.now();
       const container = document.getElementById("bossList");
 
-      // Majukan timer secara deterministik jika ada yang melewati grace period
+      // Majukan timer secara deterministik jika ada yang melewati grace period 1 menit
       let anyCycled = false;
       bosses.forEach(boss => {
         const { cycled } = advanceBossIfExpired(boss, now);
@@ -1419,12 +1414,9 @@
           }
         }
 
-        // Notification triggers
+        // Notification triggers (hanya 5 menit & spawn; alert 2 menit dimatikan)
         if (remSec > 120 && remSec <= 300 && !notified5MinIds.has(boss.id)) {
           notified5MinIds.add(boss.id); playMilestoneAlarm(5);
-        }
-        if (remSec > 10 && remSec <= 120 && !notified2MinIds.has(boss.id)) {
-          notified2MinIds.add(boss.id); playMilestoneAlarm(2);
         }
         if (remSec === 0 && !notifiedSpawnIds.has(boss.id)) {
           notifiedSpawnIds.add(boss.id); playChime();

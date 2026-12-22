@@ -23,7 +23,7 @@ const CLOUD_WEBAPP_URL = process.env.CLOUD_WEBAPP_URL || 'https://script.google.
 const CLOUD_KEY = process.env.CLOUD_KEY || 'roy_yggdrasil_ch1';
 const TIMEZONE = process.env.TIMEZONE || 'Asia/Jakarta';
 const TIMEZONE_LABEL = process.env.TIMEZONE_LABEL || (TIMEZONE === 'Asia/Makassar' ? 'WITA' : TIMEZONE === 'Asia/Jayapura' ? 'WIT' : 'WIB');
-const GRACE_PERIOD_MS = 5 * 60 * 1000; // 5 menit grace window setelah spawn
+const GRACE_PERIOD_MS = 1 * 60 * 1000; // 1 menit grace window setelah spawn
 const SCHEDULER_INTERVAL_MS = 5000;    // cek tiap 5 detik (lebih rapat dari lebar window)
 const CLOUD_SYNC_INTERVAL_MS = 120000; // tarik ulang jadwal dari GAS tiap 2 menit
 const ADMIN_TOKEN = (process.env.ADMIN_TOKEN || '').trim();
@@ -64,7 +64,7 @@ function getRespawnMs(type) {
   return (type === 'MVP' ? 4 : 3) * 3600 * 1000;
 }
 
-// Memajukan timer boss secara deterministik saat sudah melewati grace period
+// Memajukan timer boss secara deterministik saat sudah melewati grace period 1 menit
 function advanceScheduleBoss(boss, now) {
   const meta = BOSS_META[boss.id] || {};
   const type = boss.type || meta.type || 'MVP';
@@ -212,7 +212,6 @@ function buildNotification(boss, stage) {
 
   const stages = {
     '5m': { title: '⏰ 5 Menit Lagi!', body: `${name} (${type}) spawn dalam ~5 menit` },
-    '2m': { title: '🚨 2 Menit Lagi!', body: `${name} (${type}) spawn dalam ~2 menit` },
     'spawn': { title: '🎯 SPAWN!', body: `${name} (${type}) telah spawn!` }
   };
 
@@ -291,7 +290,6 @@ async function sendPushToSubscriptions(cloudKey, notification) {
 const FAILED_RETRY_BACKOFF_MS = 15000; // hindari retry badai tiap 5s bila semua endpoint gagal
 const NOTIFICATION_WINDOWS = [
   { stage: '5m',    matches: (diffSec) => diffSec > 270 && diffSec <= 305 },
-  { stage: '2m',    matches: (diffSec) => diffSec > 90 && diffSec <= 125 },
   { stage: 'spawn', matches: (diffSec) => diffSec >= -15 && diffSec <= 10 }
 ];
 let isCheckingNotifications = false;
@@ -326,7 +324,7 @@ async function checkAndSendNotifications() {
   try {
     for (const [cloudKey, schedule] of schedules.entries()) {
       for (const boss of schedule) {
-        // Auto-rollover boss yang sudah melewati grace period agar notifikasi terus berjalan saat web ditutup
+        // Auto-rollover boss yang sudah melewati grace period 1 menit agar notifikasi terus berjalan saat web ditutup
         if (advanceScheduleBoss(boss, now)) {
           dirty = true;
           console.log(`[Scheduler] Auto-advanced ${boss.name} (${cloudKey}) -> ${new Date(boss.targetTimestamp).toISOString()}`);
@@ -733,7 +731,7 @@ const server = app.listen(PORT, () => {
 ║  GET  /api/schedule              - Get current schedule  ║
 ║  POST /api/test-push             - Send test notification║
 ║                                                          ║
-║  Scheduler: Every 5s checking 5m/2m/spawn windows        ║
+║  Scheduler: Every 5s checking 5m/spawn windows           ║
 ║  Cloud Sync: Every 2m pulling from GAS                   ║
 ╚══════════════════════════════════════════════════════════╝
   `);
