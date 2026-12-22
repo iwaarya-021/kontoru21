@@ -31,7 +31,7 @@ const WRITE_TOKEN = (process.env.WRITE_TOKEN || '').trim();
 const MAX_SUBSCRIPTIONS_PER_KEY = Math.max(1, Number(process.env.MAX_SUBSCRIPTIONS_PER_KEY) || 50);
 const MAX_SCHEDULE_ITEMS = 100;
 const DEFAULT_ALLOWED_ORIGINS = [
-  'https://royggmvpminitimer.netlify.app',
+  'https://royggmvpminitimer.ourwebsite.site',
   'http://localhost:3000',
   'http://127.0.0.1:3000',
   'http://localhost:5500',

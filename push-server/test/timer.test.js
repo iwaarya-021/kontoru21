@@ -7,8 +7,8 @@ import vm from 'node:vm';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, '..', '..');
-const htmlSrc = readFileSync(join(repoRoot, 'timer_mvp_mini_ro_yggdrasil_4.html'), 'utf8');
-const serverSrc = readFileSync(join(repoRoot, 'push-server', 'server.js'), 'utf8');
+const htmlSrc = readFileSync(join(repoRoot, 'timer_mvp_mini_ro_yggdrasil_4.html'), 'utf8').replace(/\r\n/g, '\n');
+const serverSrc = readFileSync(join(repoRoot, 'push-server', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
 
 function extractBlock(src, startRegex, name) {
   const match = src.match(startRegex);
