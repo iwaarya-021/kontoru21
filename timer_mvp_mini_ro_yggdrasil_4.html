@@ -381,6 +381,22 @@
       Undead:  [{ element: "Holy", pct: 120 }, { element: "Water", pct: 110 }]
     };
 
+    // Ikon PNG lokal untuk setiap Boss (fallback ke ilustrasi SVG jika gagal dimuat)
+    const BOSS_ICONS = {
+      eddga: "/icons/eddga.png",
+      phreeoni: "/icons/phreeoni.png",
+      maya: "/icons/maya.png",
+      kraken: "/icons/kraken.png",
+      mistress: "/icons/mistress.png",
+      pharaoh: "/icons/pharaoh.png",
+      dragonfly: "/icons/dragon_fly.png",
+      eclipse: "/icons/eclipse.png",
+      deviling: "/icons/deviling.png",
+      ghostring: "/icons/ghostring.png",
+      angeling: "/icons/angeling.png",
+      mastering: "/icons/mastering.png"
+    };
+
     // Ilustrasi potret karakter khas untuk setiap MVP & Mini RO Yggdrasil
     function getBossIllustrationSVG(id) {
       switch (id) {
@@ -1380,10 +1396,19 @@
       return `<div class="flex items-center gap-1.5 flex-wrap mt-1.5"><span class="text-[11px] font-semibold text-slate-400">⚔️ Counter:</span>${badges}</div>`;
     }
 
+    function handleBossIconError(img, bossId) {
+      if (!img) return;
+      img.onerror = null;
+      img.outerHTML = getBossIllustrationSVG(bossId);
+    }
+
     function buildAvatarMarkup(boss) {
+      const iconPath = BOSS_ICONS[boss.id];
       const avatarContent = customAvatars[boss.id]
         ? `<img src="${customAvatars[boss.id]}" alt="${boss.name}" class="w-full h-full object-cover" />`
-        : getBossIllustrationSVG(boss.id);
+        : iconPath
+          ? `<img src="${iconPath}" alt="${boss.name}" class="w-full h-full object-cover" loading="lazy" onerror="handleBossIconError(this, '${boss.id}')" />`
+          : getBossIllustrationSVG(boss.id);
       return `${avatarContent}<span class="absolute top-0 left-0 px-1.5 py-0.5 text-[10px] font-extrabold bg-slate-950/85 text-amber-200 rounded-br-lg">Lv.${boss.level}</span>`;
     }
 
