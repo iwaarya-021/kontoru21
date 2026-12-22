@@ -360,9 +360,25 @@
       Earth:   { bg: "bg-amber-600/25 text-amber-300 border-amber-500/40", icon: "⛰️" },
       Water:   { bg: "bg-sky-500/20 text-sky-300 border-sky-500/40", icon: "💧" },
       Wind:    { bg: "bg-teal-500/20 text-teal-300 border-teal-500/40", icon: "🌀" },
+      Poison:  { bg: "bg-lime-500/20 text-lime-300 border-lime-500/40", icon: "☣️" },
+      Holy:    { bg: "bg-yellow-400/20 text-yellow-200 border-yellow-400/40", icon: "✨" },
       Shadow:  { bg: "bg-purple-500/25 text-purple-300 border-purple-500/40", icon: "💀" },
       Ghost:   { bg: "bg-indigo-500/25 text-indigo-300 border-indigo-400/40", icon: "👻" },
-      Holy:    { bg: "bg-yellow-400/20 text-yellow-200 border-yellow-400/40", icon: "✨" }
+      Undead:  { bg: "bg-violet-500/20 text-violet-300 border-violet-500/40", icon: "☠️" }
+    };
+
+    // Counter elemen (>100% dmg) berdasarkan tabel elemen in-game RO Yggdrasil
+    const ELEMENT_COUNTERS = {
+      Neutral: [{ element: "Shadow", pct: 125 }],
+      Fire:    [{ element: "Water", pct: 125 }, { element: "Poison", pct: 110 }],
+      Water:   [{ element: "Wind", pct: 125 }, { element: "Poison", pct: 110 }],
+      Wind:    [{ element: "Earth", pct: 125 }, { element: "Poison", pct: 110 }],
+      Earth:   [{ element: "Fire", pct: 125 }, { element: "Poison", pct: 110 }],
+      Poison:  [{ element: "Fire", pct: 110 }, { element: "Ghost", pct: 105 }, { element: "Undead", pct: 105 }],
+      Holy:    [{ element: "Shadow", pct: 125 }, { element: "Undead", pct: 125 }],
+      Shadow:  [{ element: "Holy", pct: 120 }, { element: "Earth", pct: 110 }],
+      Ghost:   [{ element: "Ghost", pct: 120 }, { element: "Wind", pct: 110 }],
+      Undead:  [{ element: "Holy", pct: 120 }, { element: "Water", pct: 110 }]
     };
 
     // Ilustrasi potret karakter khas untuk setiap MVP & Mini RO Yggdrasil
@@ -1354,6 +1370,16 @@
         + `<button type="button" onclick="resetCount('${bossId}')" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40 hover:bg-purple-500 hover:text-white active:scale-95 transition" title="Reset hitungan kill">Reset Count</button>`;
     }
 
+    function buildCounterMarkup(element) {
+      const counters = ELEMENT_COUNTERS[element] || [];
+      if (!counters.length) return "";
+      const badges = counters.map(c => {
+        const cStyle = ELEMENT_STYLES[c.element] || ELEMENT_STYLES.Neutral;
+        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border ${cStyle.bg}"><span>${cStyle.icon}</span><span>${c.element} ${c.pct}%</span></span>`;
+      }).join("");
+      return `<div class="flex items-center gap-1.5 flex-wrap mt-1.5"><span class="text-[11px] font-semibold text-slate-400">⚔️ Counter:</span>${badges}</div>`;
+    }
+
     function buildAvatarMarkup(boss) {
       const avatarContent = customAvatars[boss.id]
         ? `<img src="${customAvatars[boss.id]}" alt="${boss.name}" class="w-full h-full object-cover" />`
@@ -1387,6 +1413,7 @@
                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${elemStyle.bg}"><span>${elemStyle.icon}</span><span>${boss.element}</span></span>
                 <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-slate-800 text-slate-200 border border-slate-700/80">Size: ${boss.size}</span>
               </div>
+              ${buildCounterMarkup(boss.element)}
               <div class="flex items-center gap-1 mt-1.5 text-xs text-slate-400"><span>📍</span><span class="font-medium text-slate-300 truncate">${boss.map}</span></div>
             </div>
           </div>
