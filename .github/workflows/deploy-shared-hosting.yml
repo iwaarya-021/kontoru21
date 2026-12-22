@@ -44,18 +44,23 @@ jobs:
               exit 1
             fi
 
-            cd "$REPO_DIR"
+            REPO_REAL="$(cd "$REPO_DIR" && pwd -P)"
+            mkdir -p "$WEB_ROOT"
+            WEB_REAL="$(cd "$WEB_ROOT" && pwd -P)"
+
+            cd "$REPO_REAL"
             git fetch origin main
             git checkout main
             git pull --ff-only origin main
 
-            mkdir -p "$WEB_ROOT"
+            cp -f timer_mvp_mini_ro_yggdrasil_4.html "$WEB_REAL/index.html"
 
-            # Salin hanya file frontend agar .git/ dan push-server/ tidak terekspos ke publik
-            cp -f timer_mvp_mini_ro_yggdrasil_4.html "$WEB_ROOT/index.html"
-            cp -f timer_mvp_mini_ro_yggdrasil_4.html "$WEB_ROOT/timer_mvp_mini_ro_yggdrasil_4.html"
-            cp -f styles.css sw.js manifest.json "$WEB_ROOT/"
-            cp -f icon-192.png icon-192.svg icon-512.png icon-512-maskable.png "$WEB_ROOT/"
-            cp -f badge-72.png badge-72.svg "$WEB_ROOT/"
+            if [ "$REPO_REAL" != "$WEB_REAL" ]; then
+              # Salin hanya file frontend agar .git/ dan push-server/ tidak terekspos ke publik
+              cp -f timer_mvp_mini_ro_yggdrasil_4.html "$WEB_REAL/timer_mvp_mini_ro_yggdrasil_4.html"
+              cp -f styles.css sw.js manifest.json "$WEB_REAL/"
+              cp -f icon-192.png icon-192.svg icon-512.png icon-512-maskable.png "$WEB_REAL/"
+              cp -f badge-72.png badge-72.svg "$WEB_REAL/"
+            fi
 
-            echo "Deploy selesai ke $WEB_ROOT (commit: $(git rev-parse --short HEAD))"
+            echo "Deploy selesai ke $WEB_REAL (commit: $(git rev-parse --short HEAD))"
