@@ -44,6 +44,37 @@
       50% { box-shadow: 0 0 0 3px rgba(196, 181, 253, 1), 0 0 26px 5px rgba(139, 92, 246, 0.65); }
     }
     .boss-highlight { animation: boss-highlight-ring 0.9s ease-in-out infinite; }
+    .boss-selected {
+      border-color: #38bdf8 !important;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.85), 0 0 16px 2px rgba(14, 165, 233, 0.35);
+      background-color: rgba(14, 116, 144, 0.16) !important;
+    }
+    .boss-select-label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      align-self: center;
+      flex-shrink: 0;
+      cursor: pointer;
+      padding: 4px 2px;
+    }
+    .boss-select-checkbox {
+      width: 18px;
+      height: 18px;
+      cursor: pointer;
+      accent-color: #38bdf8;
+      border-radius: 4px;
+    }
+    .boss-card-adjust {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px;
+    }
+    @media (min-width: 640px) {
+      .boss-card-adjust {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+      }
+    }
     .sync-syncing { animation: sync-pulse 1s infinite; }
     .sync-badge, .push-badge {
       font-size: 10px;
@@ -125,7 +156,8 @@
         margin-bottom: 20px;
         gap: 12px;
       }
-      #appContainer .bulk-bar > span {
+      #appContainer .bulk-bar > span,
+      #appContainer #bulkBarLabel {
         font-size: 0.875rem;
       }
       #appContainer .bulk-bar button {
@@ -133,6 +165,12 @@
         font-size: 0.875rem;
         line-height: 1.25rem;
         border-radius: 0.625rem;
+      }
+      #appContainer #selectAllBtn,
+      #appContainer #clearSelectBtn {
+        padding: 5px 10px;
+        font-size: 0.75rem;
+        line-height: 1rem;
       }
       #appContainer .bulk-bar > div {
         gap: 8px;
@@ -249,10 +287,12 @@
         gap: 8px;
       }
       #bossList .boss-card-adjust > button {
-        padding: 8px 10px;
+        padding: 8px 6px;
         font-size: 0.8125rem;
         line-height: 1.15rem;
         border-radius: 0.625rem;
+        white-space: nowrap;
+        text-align: center;
       }
 
       #appContainer .app-footer {
@@ -382,42 +422,80 @@
         </button>
       </nav>
 
-      <!-- Bar Penyesuaian Waktu Massal (Semua Timer Aktif) -->
+      <!-- Bar Penyesuaian Waktu Massal (Timer Terpilih) -->
       <section class="bulk-bar flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-900/85 border border-slate-800 mb-4">
-        <span class="text-xs font-semibold text-slate-300">Geser Semua Timer:</span>
         <div class="flex items-center gap-2 flex-wrap">
-          <div class="flex items-center gap-1.5">
+          <span id="bulkBarLabel" class="text-xs font-semibold text-slate-300">Geser Timer Terpilih (0):</span>
+          <button
+            id="selectAllBtn"
+            type="button"
+            onclick="selectAllVisibleBosses()"
+            class="px-2 py-1 rounded-lg text-[11px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 active:scale-95 transition"
+            title="Pilih semua boss yang sedang ditampilkan"
+          >
+            Pilih Semua
+          </button>
+          <button
+            id="clearSelectBtn"
+            type="button"
+            onclick="clearBossSelection()"
+            class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 active:scale-95 transition opacity-60"
+            title="Batalkan semua pilihan boss"
+            disabled
+          >
+            Batal Pilih
+          </button>
+          <span id="bulkAdjustHint" class="text-[11px] font-semibold text-amber-300 hidden">Pilih boss dulu</span>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
-              onclick="adjustAllTimers(-60)"
+              onclick="adjustSelectedTimers(-600)"
               class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95 transition"
-              title="Kurangi 1 menit pada semua timer aktif"
+              title="Kurangi 10 menit pada timer terpilih"
+            >
+              -10m
+            </button>
+            <button
+              type="button"
+              onclick="adjustSelectedTimers(-60)"
+              class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95 transition"
+              title="Kurangi 1 menit pada timer terpilih"
             >
               -1m
             </button>
             <button
               type="button"
-              onclick="adjustAllTimers(-10)"
+              onclick="adjustSelectedTimers(-10)"
               class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95 transition"
-              title="Kurangi 10 detik pada semua timer aktif"
+              title="Kurangi 10 detik pada timer terpilih"
             >
               -10s
             </button>
             <button
               type="button"
-              onclick="adjustAllTimers(10)"
+              onclick="adjustSelectedTimers(10)"
               class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 active:scale-95 transition"
-              title="Tambah 10 detik pada semua timer aktif"
+              title="Tambah 10 detik pada timer terpilih"
             >
               +10s
             </button>
             <button
               type="button"
-              onclick="adjustAllTimers(60)"
+              onclick="adjustSelectedTimers(60)"
               class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 active:scale-95 transition"
-              title="Tambah 1 menit pada semua timer aktif"
+              title="Tambah 1 menit pada timer terpilih"
             >
               +1m
+            </button>
+            <button
+              type="button"
+              onclick="adjustSelectedTimers(600)"
+              class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 active:scale-95 transition"
+              title="Tambah 10 menit pada timer terpilih"
+            >
+              +10m
             </button>
           </div>
           <button
@@ -655,6 +733,8 @@
     let pendingNavigateBossId = new URLSearchParams(window.location.search).get('boss');
     const notified5MinIds = new Set();
     const notifiedSpawnIds = new Set();
+    const selectedBossIds = new Set();
+    let bulkHintTimer = null;
 
     // ========== ONLINE-ONLY CHECK & SCREEN ==========
     function showOfflineScreen(message) {
@@ -1544,6 +1624,7 @@
           ? "filter-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition bg-slate-700 text-white shadow-sm"
           : "filter-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition text-slate-400 hover:text-white";
       });
+      updateBulkSelectionUI();
       renderList();
     }
 
@@ -1637,22 +1718,89 @@
       markLocalChange(); renderList(); scheduleCloudPush();
     }
 
-    function adjustAllTimers(deltaSec) {
+    function updateBulkSelectionUI() {
+      const label = document.getElementById("bulkBarLabel");
+      const clearBtn = document.getElementById("clearSelectBtn");
+      const selectAllBtn = document.getElementById("selectAllBtn");
+      const hint = document.getElementById("bulkAdjustHint");
+      if (label) {
+        label.textContent = `Geser Timer Terpilih (${selectedBossIds.size}):`;
+      }
+      if (clearBtn) {
+        const noneSelected = selectedBossIds.size === 0;
+        clearBtn.disabled = noneSelected;
+        clearBtn.classList.toggle("opacity-60", noneSelected);
+      }
+      if (selectAllBtn) {
+        const visibleBosses = bosses.filter(b => currentFilter === "ALL" || b.type === currentFilter);
+        const allVisibleSelected = visibleBosses.length > 0 && visibleBosses.every(b => selectedBossIds.has(b.id));
+        selectAllBtn.classList.toggle("opacity-60", allVisibleSelected);
+      }
+      if (selectedBossIds.size > 0 && hint) {
+        hint.classList.add("hidden");
+        if (bulkHintTimer) { clearTimeout(bulkHintTimer); bulkHintTimer = null; }
+      }
+    }
+
+    function showBulkSelectHint() {
+      const hint = document.getElementById("bulkAdjustHint");
+      if (!hint) return;
+      hint.textContent = "Pilih boss dulu";
+      hint.classList.remove("hidden");
+      if (bulkHintTimer) clearTimeout(bulkHintTimer);
+      bulkHintTimer = setTimeout(() => {
+        bulkHintTimer = null;
+        if (selectedBossIds.size === 0) hint.classList.add("hidden");
+      }, 2500);
+    }
+
+    function toggleBossSelection(id) {
+      if (selectedBossIds.has(id)) {
+        selectedBossIds.delete(id);
+      } else {
+        selectedBossIds.add(id);
+      }
+      updateBulkSelectionUI();
+      renderList();
+    }
+
+    function selectAllVisibleBosses() {
+      bosses
+        .filter(b => currentFilter === "ALL" || b.type === currentFilter)
+        .forEach(b => selectedBossIds.add(b.id));
+      updateBulkSelectionUI();
+      renderList();
+    }
+
+    function clearBossSelection() {
+      selectedBossIds.clear();
+      updateBulkSelectionUI();
+      renderList();
+    }
+
+    function adjustSelectedTimers(deltaSec) {
+      if (selectedBossIds.size === 0) {
+        showBulkSelectHint();
+        return;
+      }
       const now = Date.now();
       let changed = false;
       bosses.forEach(boss => {
+        if (!selectedBossIds.has(boss.id)) return;
         if (isPaused) {
           const currentSec = getEffectiveRemainingSec(boss, now);
-          if (currentSec > 0) {
-            const nextSec = Math.max(0, currentSec + deltaSec);
+          const nextSec = Math.max(0, currentSec + deltaSec);
+          if (nextSec !== currentSec) {
             boss.pausedRemainingSec = nextSec;
             boss.gracePeriodStart = null;
             if (nextSec > 300) notified5MinIds.delete(boss.id);
             if (nextSec > 0) notifiedSpawnIds.delete(boss.id);
             changed = true;
           }
-        } else if (boss.targetTimestamp > now) {
-          const nextTimestamp = Math.max(now, boss.targetTimestamp + deltaSec * 1000);
+        } else {
+          if (deltaSec < 0 && boss.targetTimestamp <= now) return;
+          const currentBase = Math.max(now, boss.targetTimestamp);
+          const nextTimestamp = Math.max(now, currentBase + deltaSec * 1000);
           boss.targetTimestamp = nextTimestamp;
           boss.gracePeriodStart = null;
           const remSec = Math.floor((nextTimestamp - now) / 1000);
@@ -1744,10 +1892,14 @@
         : "bg-sky-500/20 text-sky-300 border-sky-500/40";
       const count = boss.count || 0;
       const avatarSig = customAvatars[boss.id] ? `img:${customAvatars[boss.id].length}` : "svg";
+      const isSelected = selectedBossIds.has(boss.id);
 
       return `
-        <article data-boss-id="${boss.id}" data-count="${count}" data-avatar-sig="${avatarSig}" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition bg-slate-900/85 border-slate-800 hover:border-slate-700">
+        <article data-boss-id="${boss.id}" data-count="${count}" data-avatar-sig="${avatarSig}" data-selected="${isSelected ? '1' : '0'}" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition bg-slate-900/85 border-slate-800 hover:border-slate-700${isSelected ? ' boss-selected' : ''}">
           <div class="boss-card-main flex items-start sm:items-center gap-3 min-w-0">
+            <label data-role="select-wrap" class="boss-select-label" title="Pilih ${boss.name} untuk geser timer">
+              <input type="checkbox" data-role="select-checkbox" class="boss-select-checkbox" ${isSelected ? 'checked' : ''} onchange="toggleBossSelection('${boss.id}')" aria-label="Pilih ${boss.name}" />
+            </label>
             <button type="button" data-role="avatar-btn" onclick="triggerAvatarUpload('${boss.id}')" class="relative shrink-0 w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-xl overflow-hidden border-2 ${isMVP ? 'border-amber-500/50' : 'border-sky-500/50'} shadow-md group focus:outline-none" title="Klik untuk ganti foto ${boss.name}">
               ${buildAvatarMarkup(boss)}
             </button>
@@ -1771,11 +1923,13 @@
               <button type="button" data-role="timer" onclick="openEditModal('${boss.id}')" class="text-lg sm:text-xl font-extrabold tabular-nums tracking-tight cursor-pointer px-2.5 py-1 rounded-xl transition hover:bg-slate-800 text-white" title="Klik untuk edit sisa waktu manual">--:--:--</button>
               <button type="button" data-role="dead-btn" onclick="markBossDead('${boss.id}')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500 hover:text-white active:scale-95 transition" title="Reset timer respawn">Mati</button>
             </div>
-            <div class="boss-card-adjust grid grid-cols-4 gap-1">
+            <div class="boss-card-adjust">
+              <button type="button" onclick="adjustBossTimer('${boss.id}', -600)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-amber-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Kurangi 10 menit">-10m</button>
               <button type="button" onclick="adjustBossTimer('${boss.id}', -60)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-amber-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Kurangi 1 menit">-1m</button>
               <button type="button" onclick="adjustBossTimer('${boss.id}', -10)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-amber-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Kurangi 10 detik">-10s</button>
               <button type="button" onclick="adjustBossTimer('${boss.id}', 10)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-sky-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Tambah 10 detik">+10s</button>
               <button type="button" onclick="adjustBossTimer('${boss.id}', 60)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-sky-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Tambah 1 menit">+1m</button>
+              <button type="button" onclick="adjustBossTimer('${boss.id}', 600)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800/90 text-sky-300 border border-slate-700/80 hover:bg-slate-700 active:scale-95 transition" title="Tambah 10 menit">+10m</button>
             </div>
           </div>
         </article>
@@ -1883,6 +2037,11 @@
           }
         }
 
+        const isSelected = selectedBossIds.has(boss.id);
+        if (isSelected) {
+          cardClass += " boss-selected";
+        }
+
         if (highlightedBossId === boss.id && now < highlightUntil) {
           cardClass += " boss-highlight border-violet-400";
         }
@@ -1891,6 +2050,12 @@
         if (!card) return;
 
         if (card.className !== cardClass) card.className = cardClass;
+
+        const selectCheckbox = card.querySelector('[data-role="select-checkbox"]');
+        if (selectCheckbox && selectCheckbox.checked !== isSelected) {
+          selectCheckbox.checked = isSelected;
+        }
+        card.dataset.selected = isSelected ? "1" : "0";
 
         const timerEl = card.querySelector('[data-role="timer"]');
         if (timerEl) {
