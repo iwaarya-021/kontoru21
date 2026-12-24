@@ -104,6 +104,17 @@
     .offline-retry { padding: 0.75rem 2rem; background: #2563eb; color: white; font-weight: 600; border-radius: 0.75rem; border: none; cursor: pointer; }
     .offline-retry:hover { background: #1d4ed8; }
 
+    /* Sticky bar kontrol "Geser Timer Terpilih" */
+    #appContainer .bulk-bar {
+      position: sticky;
+      top: 8px;
+      z-index: 40;
+      background: rgba(19, 26, 38, 0.95);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    }
+
     /* Responsive Desktop / Laptop (>= 1024px) — Mode HP (< 768px) tidak diubah */
     @media (min-width: 1024px) {
       #appContainer .app-shell {
