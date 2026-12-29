@@ -48,10 +48,15 @@ function loadServerHelpers() {
     'Server advanceScheduleBoss'
   );
   const windowsBlock = extractBlock(serverSrc, /const NOTIFICATION_WINDOWS\s*=\s*\[[\s\S]*?\n\];/, 'Server NOTIFICATION_WINDOWS');
+  const netlifyPattern = extractBlock(serverSrc, /const NETLIFY_ORIGIN_PATTERN\s*=[^;]+;/, 'Server NETLIFY_ORIGIN_PATTERN');
+  const stripPrefixFn = extractBlock(serverSrc, /function stripDataUrlPrefix\(input\)\s*\{[\s\S]*?\n\}/, 'Server stripDataUrlPrefix');
+  const normalizeTimeFn = extractBlock(serverSrc, /function normalizeScanTime\(rawTime\)\s*\{[\s\S]*?\n\}/, 'Server normalizeScanTime');
+  const parseJsonArrayFn = extractBlock(serverSrc, /function parseJsonArrayFromModelText\(text\)\s*\{[\s\S]*?\n\}/, 'Server parseJsonArrayFromModelText');
+  const sanitizeFn = extractBlock(serverSrc, /function sanitizeScanResults\(rawItems,\s*bossNames\)\s*\{[\s\S]*?\n\}/, 'Server sanitizeScanResults');
 
   const sandbox = { result: null };
   vm.runInNewContext(
-    `${graceLine}\n${metaBlock}\n${respawnFn}\n${advanceFn}\n${windowsBlock}\nresult = { GRACE_PERIOD_MS, BOSS_META, getRespawnMs, advanceScheduleBoss, NOTIFICATION_WINDOWS };`,
+    `${graceLine}\n${metaBlock}\n${respawnFn}\n${advanceFn}\n${windowsBlock}\n${netlifyPattern}\n${stripPrefixFn}\n${normalizeTimeFn}\n${parseJsonArrayFn}\n${sanitizeFn}\nresult = { GRACE_PERIOD_MS, BOSS_META, getRespawnMs, advanceScheduleBoss, NOTIFICATION_WINDOWS, NETLIFY_ORIGIN_PATTERN, stripDataUrlPrefix, normalizeScanTime, parseJsonArrayFromModelText, sanitizeScanResults };`,
     sandbox
   );
   return sandbox.result;
@@ -133,4 +138,50 @@ test('NOTIFICATION_WINDOWS only triggers 5m and spawn (no 2m alert)', () => {
   assert.deepEqual(matchingStages(0), ['spawn']);
   assert.deepEqual(matchingStages(-15), ['spawn']);
   assert.deepEqual(matchingStages(-16), []);
+});
+
+test('NETLIFY_ORIGIN_PATTERN matches production and deploy preview Netlify domains only', () => {
+  assert.equal(server.NETLIFY_ORIGIN_PATTERN.test('https://roy-timer.netlify.app'), true);
+  assert.equal(server.NETLIFY_ORIGIN_PATTERN.test('https://deploy-preview-42--roy-timer.netlify.app'), true);
+  assert.equal(server.NETLIFY_ORIGIN_PATTERN.test('http://roy-timer.netlify.app'), false);
+  assert.equal(server.NETLIFY_ORIGIN_PATTERN.test('https://evil.netlify.app.attacker.com'), false);
+  assert.equal(server.NETLIFY_ORIGIN_PATTERN.test('https://evil.com'), false);
+});
+
+test('stripDataUrlPrefix strips data URL header and whitespace', () => {
+  assert.equal(server.stripDataUrlPrefix('data:image/jpeg;base64,abc123==\n '), 'abc123==');
+  assert.equal(server.stripDataUrlPrefix('  xyz789==  '), 'xyz789==');
+  assert.equal(server.stripDataUrlPrefix(''), '');
+});
+
+test('normalizeScanTime normalizes valid timer formats and rejects invalid values', () => {
+  assert.equal(server.normalizeScanTime('2:5:9'), '02:05:09');
+  assert.equal(server.normalizeScanTime('03:18:02'), '03:18:02');
+  assert.equal(server.normalizeScanTime('12:34'), '00:12:34');
+  assert.equal(server.normalizeScanTime('SPAWN'), '00:00:00');
+  assert.equal(server.normalizeScanTime('Alive'), '00:00:00');
+  assert.equal(server.normalizeScanTime('01:75:00'), null);
+  assert.equal(server.normalizeScanTime('invalid'), null);
+});
+
+test('parseJsonArrayFromModelText strips markdown fences and extracts JSON array', () => {
+  const fenced = '```json\n[{"name":"Eddga","time":"01:02:03"}]\n```';
+  assert.deepEqual(normalize(server.parseJsonArrayFromModelText(fenced)), [{ name: 'Eddga', time: '01:02:03' }]);
+  assert.deepEqual(normalize(server.parseJsonArrayFromModelText('[]')), []);
+  assert.equal(server.parseJsonArrayFromModelText('not json'), null);
+});
+
+test('sanitizeScanResults matches canonical boss names, normalizes time, and deduplicates', () => {
+  const bossNames = ['Eddga', 'Dragon Fly', 'Maya'];
+  const raw = [
+    { name: 'eddga', time: '1:5:9' },
+    { name: 'EDDGA', time: '02:00:00' },
+    { name: 'dragon  fly', time: '45:10' },
+    { name: 'Unknown Boss', time: '01:00:00' },
+    { name: 'Maya', time: 'bad-time' }
+  ];
+  assert.deepEqual(normalize(server.sanitizeScanResults(raw, bossNames)), [
+    { name: 'Eddga', time: '01:05:09' },
+    { name: 'Dragon Fly', time: '00:45:10' }
+  ]);
 });

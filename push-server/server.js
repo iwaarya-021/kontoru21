@@ -28,8 +28,21 @@ const SCHEDULER_INTERVAL_MS = 5000;    // cek tiap 5 detik (lebih rapat dari leb
 const CLOUD_SYNC_INTERVAL_MS = 120000; // tarik ulang jadwal dari GAS tiap 2 menit
 const ADMIN_TOKEN = (process.env.ADMIN_TOKEN || '').trim();
 const WRITE_TOKEN = (process.env.WRITE_TOKEN || '').trim();
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
 const MAX_SUBSCRIPTIONS_PER_KEY = Math.max(1, Number(process.env.MAX_SUBSCRIPTIONS_PER_KEY) || 50);
 const MAX_SCHEDULE_ITEMS = 100;
+const ALLOWED_SCAN_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif'
+]);
+const MAX_SCAN_BASE64_LENGTH = 10 * 1024 * 1024; // ~7.5MB raw image
+const GEMINI_TIMEOUT_MS = 30000;
+const NETLIFY_ORIGIN_PATTERN = /^https:\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.netlify\.app$/i;
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://royggmvpminitimer.ourwebsite.site',
   'http://localhost:3000',
@@ -43,6 +56,12 @@ const ALLOWED_ORIGINS = new Set(
     : DEFAULT_ALLOWED_ORIGINS
   ).map(o => o.replace(/\/+$/, ''))
 );
+
+function isOriginAllowed(origin) {
+  if (!origin) return true;
+  const normalized = origin.replace(/\/+$/, '');
+  return ALLOWED_ORIGINS.has(normalized) || NETLIFY_ORIGIN_PATTERN.test(normalized);
+}
 
 // Metadata boss agar server tetap bisa menyusun notifikasi & auto-rollover saat web ditutup
 const BOSS_META = {
@@ -501,20 +520,124 @@ function createRateLimiter(maxRequests, windowMs = 60000) {
 const subscribeRateLimit = createRateLimiter(20, 60000);
 const scheduleRateLimit = createRateLimiter(60, 60000);
 const adminRateLimit = createRateLimiter(10, 60000);
+const scanTimerRateLimit = createRateLimiter(15, 60000);
+
+// ---- Gemini Vision OCR helpers ----
+function stripDataUrlPrefix(input) {
+  if (typeof input !== 'string') return '';
+  const trimmed = input.trim();
+  const match = trimmed.match(/^data:[^;]+;base64,([\s\S]+)$/i);
+  return match ? match[1].replace(/\s+/g, '') : trimmed.replace(/\s+/g, '');
+}
+
+function normalizeScanTime(rawTime) {
+  if (typeof rawTime !== 'string') return null;
+  const trimmed = rawTime.trim();
+  if (!trimmed) return null;
+
+  if (/^(spawn|alive|ready|now|sekarang)$/i.test(trimmed)) {
+    return '00:00:00';
+  }
+
+  // Format HH:MM:SS atau H:M:S
+  let match = trimmed.match(/^(\d{1,2}):(\d{1,2}):(\d{1,2})$/);
+  if (match) {
+    const h = Number(match[1]);
+    const m = Number(match[2]);
+    const s = Number(match[3]);
+    if (h >= 0 && h <= 99 && m >= 0 && m <= 59 && s >= 0 && s <= 59) {
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+    return null;
+  }
+
+  // Format MM:SS -> 00:MM:SS
+  match = trimmed.match(/^(\d{1,2}):(\d{1,2})$/);
+  if (match) {
+    const m = Number(match[1]);
+    const s = Number(match[2]);
+    if (m >= 0 && m <= 59 && s >= 0 && s <= 59) {
+      return `00:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+    return null;
+  }
+
+  return null;
+}
+
+function parseJsonArrayFromModelText(text) {
+  if (typeof text !== 'string') return null;
+  const cleaned = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch (e) {
+    // Fallback: cari blok array JSON pertama di dalam teks
+    const start = cleaned.indexOf('[');
+    const end = cleaned.lastIndexOf(']');
+    if (start >= 0 && end > start) {
+      try {
+        const parsed = JSON.parse(cleaned.slice(start, end + 1));
+        return Array.isArray(parsed) ? parsed : null;
+      } catch (_) {}
+    }
+    return null;
+  }
+}
+
+function sanitizeScanResults(rawItems, bossNames) {
+  if (!Array.isArray(rawItems) || !Array.isArray(bossNames)) return [];
+  const lookup = new Map();
+  for (const name of bossNames) {
+    const key = String(name).toLowerCase().replace(/\s+/g, ' ').trim();
+    if (key && !lookup.has(key)) lookup.set(key, name);
+  }
+  const seen = new Set();
+  const output = [];
+  for (const item of rawItems) {
+    if (!item || typeof item !== 'object') continue;
+    const rawName = typeof item.name === 'string' ? item.name.toLowerCase().replace(/\s+/g, ' ').trim() : '';
+    const canonicalName = lookup.get(rawName);
+    if (!canonicalName || seen.has(canonicalName)) continue;
+    const time = normalizeScanTime(item.time);
+    if (!time) continue;
+    seen.add(canonicalName);
+    output.push({ name: canonicalName, time });
+  }
+  return output;
+}
 
 // ---- Express App ----
 const app = express();
 app.set('trust proxy', 1);
 app.use(cors({
   origin(origin, callback) {
-    if (!origin) return callback(null, true);
-    const normalized = origin.replace(/\/+$/, '');
-    return callback(null, ALLOWED_ORIGINS.has(normalized));
+    return callback(null, isOriginAllowed(origin));
   },
   methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'X-API-Token', 'Authorization']
 }));
-app.use(express.json({ limit: '1mb' }));
+
+const defaultJsonParser = express.json({ limit: '1mb' });
+const scanJsonParser = express.json({ limit: '12mb' });
+app.use((req, res, next) => {
+  if (req.path === '/scan-timer') return scanJsonParser(req, res, next);
+  return defaultJsonParser(req, res, next);
+});
+
+app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Ukuran gambar terlalu besar. Kompres atau perkecil screenshot lalu coba lagi.' });
+  }
+  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+    return res.status(400).json({ error: 'Body JSON tidak valid.' });
+  }
+  return next(err);
+});
 
 // Health check (tanpa membocorkan daftar nama cloudKey)
 app.get('/health', (req, res) => {
@@ -709,6 +832,151 @@ app.get('/api/subscriptions/:cloudKey?', (req, res) => {
   res.json({ cloudKey: key, count: subs.length });
 });
 
+// Scan screenshot timer menggunakan Gemini Vision API
+app.post('/scan-timer', scanTimerRateLimit, async (req, res) => {
+  try {
+    if (!GEMINI_API_KEY) {
+      return res.status(503).json({ error: 'GEMINI_API_KEY belum dikonfigurasi di server.' });
+    }
+
+    const { imageBase64, mimeType, bossNames } = req.body || {};
+    const cleanBase64 = stripDataUrlPrefix(imageBase64);
+    if (!cleanBase64) {
+      return res.status(400).json({ error: 'imageBase64 wajib diisi.' });
+    }
+    if (cleanBase64.length > MAX_SCAN_BASE64_LENGTH) {
+      return res.status(413).json({ error: 'Ukuran gambar melebihi batas server. Gunakan gambar lebih kecil.' });
+    }
+    if (!/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+      return res.status(400).json({ error: 'Format imageBase64 tidak valid.' });
+    }
+
+    let normalizedMime = typeof mimeType === 'string' && mimeType.trim()
+      ? mimeType.trim().toLowerCase()
+      : 'image/jpeg';
+    if (!ALLOWED_SCAN_MIME_TYPES.has(normalizedMime)) {
+      return res.status(400).json({ error: `mimeType tidak didukung: ${normalizedMime}` });
+    }
+    if (normalizedMime === 'image/jpg') normalizedMime = 'image/jpeg';
+
+    if (!Array.isArray(bossNames) || bossNames.length === 0 || bossNames.length > 100) {
+      return res.status(400).json({ error: 'bossNames harus berupa array berisi 1-100 nama boss.' });
+    }
+    const cleanBossNames = Array.from(new Set(
+      bossNames
+        .filter(n => typeof n === 'string')
+        .map(n => n.trim().slice(0, 64))
+        .filter(Boolean)
+    ));
+    if (cleanBossNames.length === 0) {
+      return res.status(400).json({ error: 'bossNames tidak berisi nama boss yang valid.' });
+    }
+
+    const prompt = [
+      'Kamu adalah OCR akurat untuk membaca screenshot daftar timer MVP & Mini Boss game Ragnarok Origin / RO Yggdrasil.',
+      'Tugas: ekstrak daftar boss yang terlihat pada gambar beserta sisa waktunya.',
+      '',
+      `Daftar nama boss yang valid (bossNames): ${cleanBossNames.join(', ')}`,
+      '',
+      'Aturan ketat:',
+      '1. Hanya sertakan boss yang benar-benar terlihat di gambar DAN cocok dengan salah satu nama di bossNames. Gunakan ejaan nama persis seperti di bossNames.',
+      '2. Abaikan boss yang tidak terlihat di gambar atau tidak memiliki timer/status respawn yang jelas.',
+      '3. Format sisa waktu WAJIB "HH:MM:SS" (contoh: "02:15:09", "00:04:30"). Jika tertulis "MM:SS", konversi menjadi "00:MM:SS". Jika tertulis "1h 5m 20s" atau "1j 5m", konversi ke "HH:MM:SS".',
+      '4. Jika status menunjukkan sudah spawn / "SPAWN" / "Alive" / "00:00:00", gunakan "00:00:00".',
+      '5. Jangan duplikat nama boss.',
+      '6. Kembalikan HANYA JSON array murni dengan struktur: [{ "name": "...", "time": "HH:MM:SS" }]. Jika tidak ada yang cocok, kembalikan [].'
+    ].join('\n');
+
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+
+    let geminiRes;
+    try {
+      geminiRes = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': GEMINI_API_KEY
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                {
+                  inline_data: {
+                    mime_type: normalizedMime,
+                    data: cleanBase64
+                  }
+                }
+              ]
+            }
+          ],
+          generationConfig: {
+            temperature: 0,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  name: { type: 'STRING' },
+                  time: { type: 'STRING' }
+                },
+                required: ['name', 'time']
+              }
+            }
+          }
+        }),
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (!geminiRes.ok) {
+      const errBody = await geminiRes.text().catch(() => '');
+      console.error(`[ScanTimer] Gemini API error (${geminiRes.status}):`, errBody.slice(0, 400));
+      if (geminiRes.status === 429) {
+        return res.status(429).json({ error: 'Kuota atau rate limit Gemini API tercapai. Coba beberapa saat lagi.' });
+      }
+      if (geminiRes.status === 401 || geminiRes.status === 403) {
+        return res.status(502).json({ error: 'GEMINI_API_KEY ditolak oleh Google API. Periksa konfigurasi key di server.' });
+      }
+      return res.status(502).json({ error: `Gemini API mengembalikan error HTTP ${geminiRes.status}.` });
+    }
+
+    const geminiJson = await geminiRes.json();
+    const parts = geminiJson?.candidates?.[0]?.content?.parts;
+    const rawText = Array.isArray(parts)
+      ? parts.map(p => (typeof p?.text === 'string' ? p.text : '')).join('\n')
+      : '';
+
+    if (!rawText.trim()) {
+      const finishReason = geminiJson?.candidates?.[0]?.finishReason || 'unknown';
+      console.warn('[ScanTimer] Empty Gemini response, finishReason:', finishReason);
+      return res.status(502).json({ error: `AI tidak mengembalikan hasil (status: ${finishReason}).` });
+    }
+
+    const parsedArray = parseJsonArrayFromModelText(rawText);
+    if (!parsedArray) {
+      console.warn('[ScanTimer] Non-JSON Gemini response:', rawText.slice(0, 300));
+      return res.status(502).json({ error: 'Format respons AI tidak valid (bukan JSON array).' });
+    }
+
+    const results = sanitizeScanResults(parsedArray, cleanBossNames);
+    console.log(`[ScanTimer] Parsed ${results.length} boss timer(s) via ${GEMINI_MODEL}`);
+    return res.json(results);
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      return res.status(504).json({ error: 'Permintaan ke Gemini API timeout. Coba lagi.' });
+    }
+    console.error('[ScanTimer] Error:', e);
+    return res.status(500).json({ error: 'Gagal memproses scan gambar di server.' });
+  }
+});
+
 // Start server
 loadData();
 
@@ -730,6 +998,7 @@ const server = app.listen(PORT, () => {
 ║  POST /api/schedule              - Update boss schedule  ║
 ║  GET  /api/schedule              - Get current schedule  ║
 ║  POST /api/test-push             - Send test notification║
+║  POST /scan-timer                - AI Vision timer OCR   ║
 ║                                                          ║
 ║  Scheduler: Every 5s checking 5m/spawn windows           ║
 ║  Cloud Sync: Every 2m pulling from GAS                   ║
