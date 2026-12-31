@@ -820,15 +820,6 @@
       <!-- Daftar Kartu Timer Boss -->
       <main id="bossList" class="space-y-3"></main>
 
-      <!-- Input File Tersembunyi untuk Upload Potret Kustom per Boss -->
-      <input
-        id="avatarUploadInput"
-        type="file"
-        accept="image/*"
-        class="hidden"
-        onchange="handleAvatarFileChange(event)"
-      />
-
       <!-- Input File Tersembunyi untuk Scan Screenshot Timer -->
       <input
         id="scanImageInput"
@@ -1114,11 +1105,9 @@
 
     // State
     let bosses = [];
-    let customAvatars = {}; // In-memory only (no persistence)
     let currentFilter = "ALL";
     let soundEnabled = true;
     let editingBossId = null;
-    let uploadingAvatarBossId = null;
     let sharedAudioCtx = null;
     let lastCountdownAlarmSec = null;
     let highlightedBossId = null;
@@ -2039,36 +2028,6 @@
       return `${h}:${m}:${s}`;
     }
 
-    function triggerAvatarUpload(bossId) {
-      uploadingAvatarBossId = bossId;
-      const input = document.getElementById("avatarUploadInput");
-      if (input) { input.value = ""; input.click(); }
-    }
-
-    function handleAvatarFileChange(event) {
-      const file = event.target.files && event.target.files[0];
-      if (!file || !uploadingAvatarBossId) return;
-      const targetId = uploadingAvatarBossId;
-      const reader = new FileReader();
-      reader.onload = function(loadEvent) {
-        const img = new Image();
-        img.onload = function() {
-          const canvas = document.createElement("canvas");
-          const size = 160;
-          canvas.width = size; canvas.height = size;
-          const ctx = canvas.getContext("2d");
-          const minSide = Math.min(img.width, img.height);
-          const sx = (img.width - minSide) / 2;
-          const sy = (img.height - minSide) / 2;
-          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-          customAvatars[targetId] = canvas.toDataURL("image/jpeg", 0.82);
-          renderList();
-        };
-        img.src = loadEvent.target.result;
-      };
-      reader.readAsDataURL(file);
-    }
-
     let lastRenderedOrderKey = "";
 
     function buildCounterMarkup(element) {
@@ -2089,11 +2048,9 @@
 
     function buildAvatarMarkup(boss) {
       const iconPath = BOSS_ICONS[boss.id];
-      const avatarContent = customAvatars[boss.id]
-        ? `<img src="${customAvatars[boss.id]}" alt="${boss.name}" class="w-full h-full object-cover" />`
-        : iconPath
-          ? `<img src="${iconPath}" alt="${boss.name}" class="w-full h-full object-cover" loading="lazy" onerror="handleBossIconError(this, '${boss.id}')" />`
-          : getBossIllustrationSVG(boss.id);
+      const avatarContent = iconPath
+        ? `<img src="${iconPath}" alt="${boss.name}" class="w-full h-full object-cover" loading="lazy" onerror="handleBossIconError(this, '${boss.id}')" />`
+        : getBossIllustrationSVG(boss.id);
       return `${avatarContent}<span class="absolute top-0 left-0 px-1.5 py-0.5 text-[10px] font-extrabold bg-slate-950/85 text-amber-200 rounded-br-lg">Lv.${boss.level}</span>`;
     }
 
@@ -2103,12 +2060,11 @@
       const typeBadgeClass = isMVP
         ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
         : "bg-sky-500/20 text-sky-300 border-sky-500/40";
-      const avatarSig = customAvatars[boss.id] ? `img:${customAvatars[boss.id].length}` : "svg";
 
       return `
-        <article data-boss-id="${boss.id}" data-avatar-sig="${avatarSig}" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition bg-slate-900/85 border-slate-800 hover:border-slate-700">
+        <article data-boss-id="${boss.id}" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition bg-slate-900/85 border-slate-800 hover:border-slate-700">
           <div class="boss-card-main flex items-start sm:items-center gap-3 min-w-0">
-            <button type="button" data-role="avatar-btn" onclick="triggerAvatarUpload('${boss.id}')" class="relative shrink-0 w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden border-2 ${isMVP ? 'border-amber-500/50' : 'border-sky-500/50'} shadow-md group focus:outline-none" title="Klik untuk ganti foto ${boss.name}">
+            <button type="button" data-role="avatar-btn" class="relative shrink-0 w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden border-2 ${isMVP ? 'border-amber-500/50' : 'border-sky-500/50'} shadow-md group focus:outline-none" title="${boss.name}">
               ${buildAvatarMarkup(boss)}
             </button>
             <div class="boss-card-info min-w-0 flex-1">
@@ -2249,13 +2205,6 @@
         const deadBtn = card.querySelector('[data-role="dead-btn"]');
         const deadTitle = `Reset timer respawn ${respawnHours} jam (${isMVP ? '04:00:00' : '03:00:00'})`;
         if (deadBtn && deadBtn.title !== deadTitle) deadBtn.title = deadTitle;
-
-        const avatarSig = customAvatars[boss.id] ? `img:${customAvatars[boss.id].length}` : "svg";
-        if (card.dataset.avatarSig !== avatarSig) {
-          const avatarBtn = card.querySelector('[data-role="avatar-btn"]');
-          if (avatarBtn) avatarBtn.innerHTML = buildAvatarMarkup(boss);
-          card.dataset.avatarSig = avatarSig;
-        }
       });
     }
 
