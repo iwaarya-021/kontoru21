@@ -194,8 +194,8 @@
         min-width: 0;
       }
       #bossList [data-role="avatar-btn"] {
-        width: 76px;
-        height: 76px;
+        width: 80px;
+        height: 80px;
         border-radius: 0.875rem;
       }
       #bossList [data-role="avatar-btn"] > span {
@@ -302,8 +302,8 @@
         gap: 20px;
       }
       #bossList [data-role="avatar-btn"] {
-        width: 80px;
-        height: 80px;
+        width: 96px;
+        height: 96px;
       }
       #bossList [data-role="timer"] {
         font-size: 1.625rem;
@@ -2108,7 +2108,7 @@
       return `
         <article data-boss-id="${boss.id}" data-avatar-sig="${avatarSig}" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition bg-slate-900/85 border-slate-800 hover:border-slate-700">
           <div class="boss-card-main flex items-start sm:items-center gap-3 min-w-0">
-            <button type="button" data-role="avatar-btn" onclick="triggerAvatarUpload('${boss.id}')" class="relative shrink-0 w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-xl overflow-hidden border-2 ${isMVP ? 'border-amber-500/50' : 'border-sky-500/50'} shadow-md group focus:outline-none" title="Klik untuk ganti foto ${boss.name}">
+            <button type="button" data-role="avatar-btn" onclick="triggerAvatarUpload('${boss.id}')" class="relative shrink-0 w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden border-2 ${isMVP ? 'border-amber-500/50' : 'border-sky-500/50'} shadow-md group focus:outline-none" title="Klik untuk ganti foto ${boss.name}">
               ${buildAvatarMarkup(boss)}
             </button>
             <div class="boss-card-info min-w-0 flex-1">
