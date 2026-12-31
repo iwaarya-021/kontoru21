@@ -24,3 +24,6 @@ npm-debug.log*
 dist/
 build/
 SARAN_GABUNGAN.txt
+
+# Archive folder (backup lama, tidak deploy)
+_archive/
