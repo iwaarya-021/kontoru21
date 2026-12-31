@@ -1065,15 +1065,15 @@
 
     // Counter elemen (>100% dmg) berdasarkan tabel elemen in-game RO Yggdrasil
     const ELEMENT_COUNTERS = {
-      Neutral: [{ element: "Shadow", pct: 125 }],
-      Fire:    [{ element: "Water", pct: 125 }, { element: "Poison", pct: 110 }],
-      Water:   [{ element: "Wind", pct: 125 }, { element: "Poison", pct: 110 }],
+      Neutral: [{ element: "Fire", pct: 100 }, { element: "Earth", pct: 100 }, { element: "Neutral", pct: 100 }, { element: "Shadow", pct: 125 }],
+      Fire:    [{ element: "Neutral", pct: 100 }, { element: "Water", pct: 125 }, { element: "Poison", pct: 110 }],
+      Water:   [{ element: "Earth", pct: 100 }, { element: "Neutral", pct: 100 }, { element: "Wind", pct: 125 }, { element: "Poison", pct: 110 }],
       Wind:    [{ element: "Earth", pct: 125 }, { element: "Poison", pct: 110 }],
       Earth:   [{ element: "Fire", pct: 125 }, { element: "Poison", pct: 110 }],
       Poison:  [{ element: "Fire", pct: 110 }, { element: "Ghost", pct: 105 }, { element: "Undead", pct: 105 }],
-      Holy:    [{ element: "Shadow", pct: 125 }, { element: "Undead", pct: 125 }],
+      Holy:    [{ element: "Neutral", pct: 100 }, { element: "Shadow", pct: 125 }, { element: "Undead", pct: 125 }],
       Shadow:  [{ element: "Holy", pct: 120 }, { element: "Earth", pct: 110 }],
-      Ghost:   [{ element: "Ghost", pct: 120 }, { element: "Wind", pct: 110 }],
+      Ghost:   [{ element: "Fire", pct: 100 }, { element: "Earth", pct: 100 }, { element: "Neutral", pct: 100 }, { element: "Ghost", pct: 120 }, { element: "Wind", pct: 110 }],
       Undead:  [{ element: "Holy", pct: 120 }, { element: "Water", pct: 110 }]
     };
 
@@ -1228,7 +1228,6 @@
       // Melewati grace period (mis. web sempat ditutup beberapa jam/hari)
       const missedCycles = Math.floor((now - targetTs - GRACE_PERIOD_MS) / cycleMs) + 1;
       boss.targetTimestamp = targetTs + missedCycles * cycleMs;
-      boss.count = (boss.count || 0) + missedCycles;
       if (now >= boss.targetTimestamp && now < boss.targetTimestamp + GRACE_PERIOD_MS) {
         boss.gracePeriodStart = boss.targetTimestamp;
       } else {
@@ -1252,7 +1251,6 @@
         bosses: bosses.map(b => ({
           id: b.id,
           targetTimestamp: b.targetTimestamp,
-          count: b.count || 0,
           gracePeriodStart: b.gracePeriodStart || null
         })),
         updatedAt
@@ -1436,7 +1434,6 @@
       const now = Date.now();
       const cloudMap = new Map(cloudData.bosses.map(b => [b.id, {
         targetTimestamp: Number(b.targetTimestamp),
-        count: Number(b.count ?? 0),
         gracePeriodStart: b.gracePeriodStart != null ? Number(b.gracePeriodStart) : null
       }]));
 
@@ -1447,7 +1444,6 @@
         const boss = {
           ...base,
           targetTimestamp: targetTs,
-          count: cloudBoss && Number.isFinite(cloudBoss.count) ? cloudBoss.count : 0,
           gracePeriodStart: cloudBoss && Number.isFinite(cloudBoss.gracePeriodStart) ? cloudBoss.gracePeriodStart : null
         };
         const { cycled } = advanceBossIfExpired(boss, now);
@@ -2004,13 +2000,6 @@
       markLocalChange(); renderList(); scheduleCloudPush();
     }
 
-    function resetCount(id) {
-      const target = bosses.find(b => b.id === id);
-      if (!target) return;
-      target.count = 0;
-      markLocalChange(); renderList(); scheduleCloudPush();
-    }
-
     function adjustBossTimer(id, deltaSec) {
       const target = bosses.find(b => b.id === id);
       if (!target) return;
@@ -2083,12 +2072,6 @@
 
     let lastRenderedOrderKey = "";
 
-    function buildCountMarkup(bossId, count) {
-      if (count <= 0) return "";
-      return `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">Count: ${count}</span>`
-        + `<button type="button" onclick="resetCount('${bossId}')" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40 hover:bg-purple-500 hover:text-white active:scale-95 transition" title="Reset hitungan kill">Reset Count</button>`;
-    }
-
     function buildCounterMarkup(element) {
       const counters = ELEMENT_COUNTERS[element] || [];
       if (!counters.length) return "";
@@ -2121,11 +2104,10 @@
       const typeBadgeClass = isMVP
         ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
         : "bg-sky-500/20 text-sky-300 border-sky-500/40";
-      const count = boss.count || 0;
       const avatarSig = customAvatars[boss.id] ? `img:${customAvatars[boss.id].length}` : "svg";
 
       return `
-        <article data-boss-id="${boss.id}" data-count="${count}" data-avatar-sig="${avatarSig}" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition bg-slate-900/85 border-slate-800 hover:border-slate-700">
+        <article data-boss-id="${boss.id}" data-avatar-sig="${avatarSig}" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition bg-slate-900/85 border-slate-800 hover:border-slate-700">
           <div class="boss-card-main flex items-start sm:items-center gap-3 min-w-0">
             <button type="button" data-role="avatar-btn" onclick="triggerAvatarUpload('${boss.id}')" class="relative shrink-0 w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-xl overflow-hidden border-2 ${isMVP ? 'border-amber-500/50' : 'border-sky-500/50'} shadow-md group focus:outline-none" title="Klik untuk ganti foto ${boss.name}">
               ${buildAvatarMarkup(boss)}
@@ -2134,7 +2116,6 @@
               <div class="boss-card-title-row flex items-center gap-2 flex-wrap">
                 <span class="boss-card-type text-[10px] font-extrabold tracking-wider px-2 py-0.5 rounded-md border ${typeBadgeClass}">${boss.type}</span>
                 <h2 class="boss-card-name text-base font-extrabold text-white truncate">${boss.name}</h2>
-                <span data-role="count-wrap" class="flex items-center gap-2 flex-wrap">${buildCountMarkup(boss.id, count)}</span>
               </div>
               <div class="boss-card-badges flex items-center gap-1.5 flex-wrap mt-1.5">
                 <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700/80">${boss.race}</span>
@@ -2267,15 +2248,8 @@
         }
 
         const deadBtn = card.querySelector('[data-role="dead-btn"]');
-        const deadTitle = `Reset timer respawn ${respawnHours} jam (${isMVP ? '04:00:00' : '03:00:00'})${isInGracePeriod ? ' - Tidak menambah count' : ''}`;
+        const deadTitle = `Reset timer respawn ${respawnHours} jam (${isMVP ? '04:00:00' : '03:00:00'})`;
         if (deadBtn && deadBtn.title !== deadTitle) deadBtn.title = deadTitle;
-
-        const count = boss.count || 0;
-        if (card.dataset.count !== String(count)) {
-          const countWrap = card.querySelector('[data-role="count-wrap"]');
-          if (countWrap) countWrap.innerHTML = buildCountMarkup(boss.id, count);
-          card.dataset.count = String(count);
-        }
 
         const avatarSig = customAvatars[boss.id] ? `img:${customAvatars[boss.id].length}` : "svg";
         if (card.dataset.avatarSig !== avatarSig) {
