@@ -1459,7 +1459,7 @@
       const metaUpdatedAt = cloudData._meta?.updatedAt || 0;
       if (metaUpdatedAt > lastCloudUpdatedAt) lastCloudUpdatedAt = metaUpdatedAt;
       if (cloudData.soundEnabled !== undefined) soundEnabled = Boolean(cloudData.soundEnabled);
-      if (!isPaused) notifyPushServerSchedule(false, metaUpdatedAt);
+      notifyPushServerSchedule(false, metaUpdatedAt);
       return anyCycled;
     }
 
@@ -1532,7 +1532,6 @@
         if (
           !isOnlineReady ||
           !navigator.onLine ||
-          isPaused ||
           isSyncing ||
           pendingSync ||
           cloudPushTimer ||
@@ -1745,7 +1744,7 @@
     }
 
     function notifyPushServerSchedule(force = false, sourceUpdatedAt = lastCloudUpdatedAt) {
-      if (!pushEnabled || !navigator.onLine || isPaused) return;
+      if (!pushEnabled || !navigator.onLine) return;
       const schedule = bosses
         .filter(b => b.targetTimestamp > Date.now() - GRACE_PERIOD_MS)
         .map(b => ({ id: b.id, name: b.name, type: b.type, element: b.element, map: b.map, targetTimestamp: b.targetTimestamp }));
@@ -2125,7 +2124,6 @@
         : "bg-sky-500/20 text-sky-300 border-sky-500/40";
       const count = boss.count || 0;
       const avatarSig = customAvatars[boss.id] ? `img:${customAvatars[boss.id].length}` : "svg";
-      const isSelected = selectedBossIds.has(boss.id);
 
       return `
         <article data-boss-id="${boss.id}" data-count="${count}" data-avatar-sig="${avatarSig}" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition bg-slate-900/85 border-slate-800 hover:border-slate-700">
