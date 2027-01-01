@@ -567,11 +567,12 @@ function normalizeScanTime(rawTime) {
 
 function parseJsonArrayFromModelText(text) {
   if (typeof text !== 'string') return null;
-  const cleaned = text
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
+  // Hapus wrapper markdown ```json ... ``` dan whitespace di sekitarnya
+  let cleaned = text.trim();
+  cleaned = cleaned.replace(/^```(?:json)?\s*/i, '');
+  cleaned = cleaned.replace(/\s*```$/i, '');
+  cleaned = cleaned.trim();
+
   try {
     const parsed = JSON.parse(cleaned);
     return Array.isArray(parsed) ? parsed : null;
@@ -585,6 +586,8 @@ function parseJsonArrayFromModelText(text) {
         return Array.isArray(parsed) ? parsed : null;
       } catch (_) {}
     }
+    // Log raw output untuk debugging di Railway
+    console.warn('[ScanTimer] Failed to parse Gemini response as JSON array. Raw text (first 500 chars):', cleaned.slice(0, 500));
     return null;
   }
 }
@@ -939,10 +942,13 @@ app.post('/scan-timer', scanTimerRateLimit, async (req, res) => {
       const errBody = await geminiRes.text().catch(() => '');
       console.error(`[ScanTimer] Gemini API error (${geminiRes.status}):`, errBody.slice(0, 400));
       if (geminiRes.status === 429) {
-        return res.status(429).json({ error: 'Kuota atau rate limit Gemini API tercapai. Coba beberapa saat lagi.' });
+        return res.status(429).json({ error: 'QUOTA_EXCEEDED: Kuota atau rate limit Gemini API tercapai. Coba beberapa saat lagi.' });
       }
       if (geminiRes.status === 401 || geminiRes.status === 403) {
-        return res.status(502).json({ error: 'GEMINI_API_KEY ditolak oleh Google API. Periksa konfigurasi key di server.' });
+        return res.status(502).json({ error: 'AUTH_FAILED: GEMINI_API_KEY ditolak oleh Google API. Periksa konfigurasi key di server.' });
+      }
+      if (geminiRes.status === 400) {
+        return res.status(400).json({ error: 'BAD_REQUEST: Permintaan ke Gemini API tidak valid (gambar rusak/format salah).' });
       }
       return res.status(502).json({ error: `Gemini API mengembalikan error HTTP ${geminiRes.status}.` });
     }
@@ -961,8 +967,8 @@ app.post('/scan-timer', scanTimerRateLimit, async (req, res) => {
 
     const parsedArray = parseJsonArrayFromModelText(rawText);
     if (!parsedArray) {
-      console.warn('[ScanTimer] Non-JSON Gemini response:', rawText.slice(0, 300));
-      return res.status(502).json({ error: 'Format respons AI tidak valid (bukan JSON array).' });
+      // Error sudah di-log di parseJsonArrayFromModelText
+      return res.status(502).json({ error: 'Format respons AI tidak valid (bukan JSON array). Coba ulangi dengan screenshot lebih jelas.' });
     }
 
     const results = sanitizeScanResults(parsedArray, cleanBossNames);

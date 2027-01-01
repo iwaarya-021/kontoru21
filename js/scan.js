@@ -6,10 +6,10 @@ import { state } from './state.js';
 import { getEffectiveRemainingSec } from './timer.js';
 import { markLocalChange, pushToCloud } from './cloud.js';
 
-const SCAN_MAX_DIMENSION = 1600;
-const SCAN_FALLBACK_DIMENSION = 1280;
+const SCAN_MAX_DIMENSION = 1280;
 const SCAN_MAX_BASE64_CHARS = 2 * 1024 * 1024; // ~1.5MB JPEG
 const SCAN_REQUEST_TIMEOUT_MS = 35000;
+const SCAN_JPEG_QUALITY = 0.85;
 
 export function revokeScanPreviewUrl() {
   if (state.scanPreviewObjectUrl) {
@@ -112,9 +112,10 @@ async function compressImageFileToBase64(file) {
   const objectUrl = URL.createObjectURL(file);
   try {
     const img = await loadImageElement(objectUrl);
-    let base64 = canvasToJpegBase64(img, SCAN_MAX_DIMENSION, 0.82);
+    let base64 = canvasToJpegBase64(img, SCAN_MAX_DIMENSION, SCAN_JPEG_QUALITY);
     if (base64.length > SCAN_MAX_BASE64_CHARS) {
-      base64 = canvasToJpegBase64(img, SCAN_FALLBACK_DIMENSION, 0.65);
+      // Jika masih terlalu besar, coba kompres lebih agresif (quality 0.7)
+      base64 = canvasToJpegBase64(img, SCAN_MAX_DIMENSION, 0.7);
     }
     return { imageBase64: base64, mimeType: "image/jpeg" };
   } finally {
@@ -310,10 +311,21 @@ export async function processScanImageFile(file) {
     }
 
     if (!res.ok) {
-      throw new Error(data?.error || `Server mengembalikan error HTTP ${res.status}.`);
+      const errMsg = data?.error || `Server mengembalikan error HTTP ${res.status}.`;
+      // Bedakan error berdasarkan prefix dari server
+      if (errMsg.startsWith('QUOTA_EXCEEDED:')) {
+        throw new Error('Kuota Gemini API habis. Silakan coba lagi nanti atau hubungi admin.');
+      }
+      if (errMsg.startsWith('AUTH_FAILED:')) {
+        throw new Error('Konfigurasi server error (API key). Hubungi admin.');
+      }
+      if (errMsg.startsWith('BAD_REQUEST:')) {
+        throw new Error('Gambar tidak valid atau rusak. Coba screenshot lain.');
+      }
+      throw new Error(errMsg);
     }
     if (!Array.isArray(data)) {
-      throw new Error("Format hasil AI tidak valid (diharapkan array).");
+      throw new Error("Format hasil AI tidak valid (diharapkan array). Coba ulangi dengan screenshot lebih jelas.");
     }
 
     renderScanResults(data);
