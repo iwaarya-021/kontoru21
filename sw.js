@@ -1,30 +1,17 @@
 // Service Worker for RO Yggdrasil Timer - Web Push Notifications
 // Handles push events, notification display, notification clicks, and asset caching
 
-const CACHE_NAME = 'roy-timer-v5';
+const CACHE_NAME = 'roy-timer-v6';
 let appUrl = null; // Optional same-origin override set by client via SET_APP_URL
 
-// Assets to cache for offline support
-const ASSETS_TO_CACHE = [
-  '/',
-  '/timer_mvp_mini_ro_yggdrasil_4.html',
+// Assets to cache for offline support (static assets - Cache First strategy)
+const STATIC_ASSETS = [
   '/manifest.json',
-  '/styles.css',
-  '/sw.js',
   '/icon-192.png',
   '/icon-512.png',
   '/icon-512-maskable.png',
   '/badge-72.png',
   '/badge-72.svg',
-  '/js/main.js',
-  '/js/config.js',
-  '/js/state.js',
-  '/js/timer.js',
-  '/js/cloud.js',
-  '/js/push.js',
-  '/js/audio.js',
-  '/js/ui.js',
-  '/js/scan.js',
   '/icons/eddga.png',
   '/icons/phreeoni.png',
   '/icons/maya.png',
@@ -38,6 +25,26 @@ const ASSETS_TO_CACHE = [
   '/icons/angeling.png',
   '/icons/mastering.png'
 ];
+
+// Code files - Network First strategy (always try network first for fresh code)
+const CODE_ASSETS = [
+  '/',
+  '/timer_mvp_mini_ro_yggdrasil_4.html',
+  '/styles.css',
+  '/sw.js',
+  '/js/main.js',
+  '/js/config.js',
+  '/js/state.js',
+  '/js/timer.js',
+  '/js/cloud.js',
+  '/js/push.js',
+  '/js/audio.js',
+  '/js/ui.js',
+  '/js/scan.js'
+];
+
+// Combine for install caching
+const ASSETS_TO_CACHE = [...STATIC_ASSETS, ...CODE_ASSETS];
 
 function getScopeBaseUrl() {
   return self.registration?.scope || `${self.location.origin}/`;
@@ -98,7 +105,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch event - serve from cache, fallback to network
+// Fetch event - Network First for code files, Cache First for static assets
 self.addEventListener('fetch', (event) => {
   // Only handle GET requests
   if (event.request.method !== 'GET') return;
@@ -107,29 +114,73 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        return cachedResponse;
-      }
-      return fetch(event.request).then((networkResponse) => {
-        // Don't cache non-success responses
-        if (!networkResponse || networkResponse.status !== 200) {
+  const pathname = url.pathname;
+  const isCodeAsset = CODE_ASSETS.some(asset => pathname === asset || pathname.endsWith(asset));
+  const isStaticAsset = STATIC_ASSETS.some(asset => pathname === asset || pathname.endsWith(asset));
+
+  // Network First strategy for code files (HTML, CSS, JS)
+  if (isCodeAsset) {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          // Cache successful responses
+          if (networkResponse && networkResponse.status === 200) {
+            const responseToCache = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, responseToCache);
+            });
+          }
           return networkResponse;
+        })
+        .catch(() => {
+          // Fallback to cache if network fails (offline)
+          return caches.match(event.request).then((cachedResponse) => {
+            if (cachedResponse) return cachedResponse;
+            // Final fallback for navigation requests
+            if (event.request.mode === 'navigate') {
+              return caches.match('/timer_mvp_mini_ro_yggdrasil_4.html');
+            }
+            return new Response('Offline', { status: 503, statusText: 'Service Unavailable' });
+          });
+        })
+    );
+    return;
+  }
+
+  // Cache First strategy for static assets (images, icons, manifest)
+  if (isStaticAsset) {
+    event.respondWith(
+      caches.match(event.request).then((cachedResponse) => {
+        if (cachedResponse) {
+          return cachedResponse;
         }
-        // Clone response for cache and return
-        const responseToCache = networkResponse.clone();
-        caches.open(CACHE_NAME).then((cache) => {
-          cache.put(event.request, responseToCache);
+        return fetch(event.request).then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const responseToCache = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, responseToCache);
+            });
+          }
+          return networkResponse;
         });
-        return networkResponse;
-      }).catch(() => {
-        // Offline fallback for navigation requests
-        if (event.request.mode === 'navigate') {
-          return caches.match('/timer_mvp_mini_ro_yggdrasil_4.html');
+      })
+    );
+    return;
+  }
+
+  // For any other same-origin requests: Network First with cache fallback
+  event.respondWith(
+    fetch(event.request)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const responseToCache = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(event.request, responseToCache);
+          });
         }
-      });
-    })
+        return networkResponse;
+      })
+      .catch(() => caches.match(event.request))
   );
 });
 
