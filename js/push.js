@@ -1,6 +1,6 @@
 // ========== PUSH NOTIFICATIONS (Railway + Service Worker) ==========
 
-import { PUSH_VAPID_PUBLIC_KEY, PUSH_SERVER_URL } from './config.js';
+import { PUSH_VAPID_PUBLIC_KEY, PUSH_SERVER_URL, GRACE_PERIOD_MS } from './config.js';
 import { CLOUD_KEY } from './config.js';
 import { state } from './state.js';
 
