@@ -1,7 +1,7 @@
 // ========== SCAN SS TIMER (AI Vision) ==========
 // Lazy-loaded saat user buka modal scan
 
-import { PUSH_SERVER_URL } from './config.js';
+import { PUSH_SERVER_URL, INITIAL_BOSSES } from './config.js';
 import { state } from './state.js';
 import { getEffectiveRemainingSec } from './timer.js';
 import { markLocalChange, pushToCloud } from './cloud.js';
@@ -384,6 +384,3 @@ export async function applyScanTimers() {
     await pushToCloud();
   }
 }
-
-// Import INITIAL_BOSSES for fallback
-import { INITIAL_BOSSES } from './config.js';

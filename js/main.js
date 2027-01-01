@@ -6,7 +6,7 @@ import { resetState } from './state.js';
 import { initialCloudLoad, startAutoSyncPolling, stopAutoSyncPolling, flushPendingPushOnHide, markLocalChange, triggerCloudSync } from './cloud.js';
 import { registerServiceWorker, restorePushState, togglePushNotifications } from './push.js';
 import { toggleSound, updateSoundButtonUI, getAudioContext } from './audio.js';
-import { setFilter, openEditModal, closeEditModal, saveManualTime, markBossDead, adjustBossTimer, adjustAllTimers, renderList, navigateToBoss, showOfflineScreen, hideOfflineScreen, setOfflineRetryBusy, checkOnlineAndRetry, startRenderLoop } from './ui.js';
+import { setFilter, openEditModal, closeEditModal, saveManualTime, markBossDead, adjustBossTimer, adjustAllTimers, renderList, navigateToBoss, showOfflineScreen, hideOfflineScreen, setOfflineRetryBusy, checkOnlineAndRetry, startRenderLoop, handleBossIconError } from './ui.js';
 import { triggerScanImageUpload, handleScanImageFileChange, closeScanModal, setAllScanCheckboxes, applyScanTimers, processScanImageFile } from './scan.js';
 import { APP_BASE_URL } from './config.js';
 
@@ -40,6 +40,7 @@ window.applyScanTimers = applyScanTimers;
 
 // Also expose navigateToBoss for potential external use
 window.navigateToBoss = navigateToBoss;
+window.handleBossIconError = handleBossIconError;
 
 // --- Online/Offline event listeners ---
 window.addEventListener('online', () => {

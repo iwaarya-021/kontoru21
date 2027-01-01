@@ -1,7 +1,7 @@
 // Service Worker for RO Yggdrasil Timer - Web Push Notifications
 // Handles push events, notification display, notification clicks, and asset caching
 
-const CACHE_NAME = 'roy-timer-v4';
+const CACHE_NAME = 'roy-timer-v5';
 let appUrl = null; // Optional same-origin override set by client via SET_APP_URL
 
 // Assets to cache for offline support

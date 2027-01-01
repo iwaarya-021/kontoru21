@@ -1,7 +1,7 @@
 // ========== CLOUD SYNC (Google Apps Script) ==========
 // Semua fungsi sinkronisasi ke GAS
 
-import { CLOUD_WEBAPP_URL, CLOUD_KEY, CLOUD_SYNC_ENABLED_DEFAULT, AUTO_SYNC_COOLDOWN_MS, LOCAL_CHANGE_GUARD_MS, AUTO_SYNC_POLL_INTERVAL_MS, CLOUD_PUSH_DEBOUNCE_MS } from './config.js';
+import { CLOUD_WEBAPP_URL, CLOUD_KEY, CLOUD_SYNC_ENABLED_DEFAULT, AUTO_SYNC_COOLDOWN_MS, LOCAL_CHANGE_GUARD_MS, AUTO_SYNC_POLL_INTERVAL_MS, CLOUD_PUSH_DEBOUNCE_MS, GRACE_PERIOD_MS } from './config.js';
 import { INITIAL_BOSSES } from './config.js';
 import { state } from './state.js';
 import { advanceBossIfExpired } from './timer.js';
