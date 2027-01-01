@@ -1,8 +1,43 @@
 // Service Worker for RO Yggdrasil Timer - Web Push Notifications
-// Handles push events, notification display, and notification clicks
+// Handles push events, notification display, notification clicks, and asset caching
 
 const CACHE_NAME = 'roy-timer-v4';
 let appUrl = null; // Optional same-origin override set by client via SET_APP_URL
+
+// Assets to cache for offline support
+const ASSETS_TO_CACHE = [
+  '/',
+  '/timer_mvp_mini_ro_yggdrasil_4.html',
+  '/manifest.json',
+  '/styles.css',
+  '/sw.js',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-512-maskable.png',
+  '/badge-72.png',
+  '/badge-72.svg',
+  '/js/main.js',
+  '/js/config.js',
+  '/js/state.js',
+  '/js/timer.js',
+  '/js/cloud.js',
+  '/js/push.js',
+  '/js/audio.js',
+  '/js/ui.js',
+  '/js/scan.js',
+  '/icons/eddga.png',
+  '/icons/phreeoni.png',
+  '/icons/maya.png',
+  '/icons/kraken.png',
+  '/icons/mistress.png',
+  '/icons/pharaoh.png',
+  '/icons/dragon_fly.png',
+  '/icons/eclipse.png',
+  '/icons/deviling.png',
+  '/icons/ghostring.png',
+  '/icons/angeling.png',
+  '/icons/mastering.png'
+];
 
 function getScopeBaseUrl() {
   return self.registration?.scope || `${self.location.origin}/`;
@@ -37,14 +72,65 @@ function isTimerClientUrl(rawUrl) {
   }
 }
 
-// Install event - cache basic assets
+// Install event - cache all assets
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((cache) => {
+        console.log('[SW] Caching assets:', ASSETS_TO_CACHE.length);
+        return cache.addAll(ASSETS_TO_CACHE);
+      })
+      .then(() => self.skipWaiting())
+      .catch((err) => console.error('[SW] Cache install failed:', err))
+  );
 });
 
-// Activate event - claim clients immediately
+// Activate event - claim clients immediately and clean old caches
 self.addEventListener('activate', (event) => {
-  event.waitUntil(clients.claim());
+  event.waitUntil(
+    caches.keys().then((cacheNames) => {
+      return Promise.all(
+        cacheNames
+          .filter((name) => name !== CACHE_NAME)
+          .map((name) => caches.delete(name))
+      );
+    }).then(() => clients.claim())
+  );
+});
+
+// Fetch event - serve from cache, fallback to network
+self.addEventListener('fetch', (event) => {
+  // Only handle GET requests
+  if (event.request.method !== 'GET') return;
+
+  // Skip cross-origin requests
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+
+  event.respondWith(
+    caches.match(event.request).then((cachedResponse) => {
+      if (cachedResponse) {
+        return cachedResponse;
+      }
+      return fetch(event.request).then((networkResponse) => {
+        // Don't cache non-success responses
+        if (!networkResponse || networkResponse.status !== 200) {
+          return networkResponse;
+        }
+        // Clone response for cache and return
+        const responseToCache = networkResponse.clone();
+        caches.open(CACHE_NAME).then((cache) => {
+          cache.put(event.request, responseToCache);
+        });
+        return networkResponse;
+      }).catch(() => {
+        // Offline fallback for navigation requests
+        if (event.request.mode === 'navigate') {
+          return caches.match('/timer_mvp_mini_ro_yggdrasil_4.html');
+        }
+      });
+    })
+  );
 });
 
 // Push event - display system notification
