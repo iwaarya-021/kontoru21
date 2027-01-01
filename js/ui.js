@@ -4,7 +4,6 @@
 import { INITIAL_BOSSES, ELEMENT_STYLES, ELEMENT_COUNTERS, BOSS_ICONS, getBossIllustrationSVG } from './config.js';
 import { state } from './state.js';
 import { getEffectiveRemainingSec, advanceBossIfExpired, GRACE_PERIOD_MS } from './timer.js';
-import { formatHMS } from './timer.js'; // Will add this export
 import { markLocalChange, scheduleCloudPush, triggerCloudSync } from './cloud.js';
 import { toggleSound, updateSoundButtonUI } from './audio.js';
 import { togglePushNotifications } from './push.js';
