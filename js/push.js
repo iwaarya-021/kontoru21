@@ -3,7 +3,6 @@
 import { PUSH_VAPID_PUBLIC_KEY, PUSH_SERVER_URL } from './config.js';
 import { CLOUD_KEY } from './config.js';
 import { state } from './state.js';
-import { updatePushBadge } from './push.js'; // self-reference, will fix after
 
 // --- VAPID key conversion ---
 export function urlBase64ToUint8Array(base64String) {
